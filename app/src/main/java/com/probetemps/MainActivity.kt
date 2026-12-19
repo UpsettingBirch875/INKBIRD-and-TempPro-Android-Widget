@@ -49,7 +49,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             pad(this@MainActivity, 20, 12)
         }
-        bar.addView(text("Probe Debug", 22f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(text("Probe Debug", 22f, bold = true))
+        bar.addView(text("v${BuildConfig.VERSION_NAME}", 12f, MUTED).apply {
+            setPadding(dp(8), dp(6), 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_settings)
             background = null

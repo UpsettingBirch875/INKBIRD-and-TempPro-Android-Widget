@@ -53,6 +53,7 @@ class ProbeWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_probes)
             val devices = ProbeStore.all().toMap()
             val newest = devices.values.filter { it.status == ProbeStore.Status.LIVE }.maxOfOrNull { it.updatedAt } ?: 0
+            v.setTextViewText(R.id.version, "v${BuildConfig.VERSION_NAME}")
             v.setTextViewText(
                 R.id.updated,
                 if (newest > 0) "Updated ${DateFormat.getTimeFormat(ctx).format(Date(newest))}" else ""

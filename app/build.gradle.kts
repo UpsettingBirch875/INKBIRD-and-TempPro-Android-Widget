@@ -14,8 +14,8 @@ android {
         // "opportunistic" Bluetooth client the widget rides along with (see GattClient).
         // Raising this makes the widget fall back to a client that holds the connection.
         targetSdk = 30
-        versionCode = 9
-        versionName = "2.5"
+        versionCode = 10
+        versionName = "2.6"
     }
 
     buildTypes {
@@ -23,6 +23,10 @@ android {
             isMinifyEnabled = false
         }
     }
+    buildFeatures {
+        buildConfig = true // for the version shown on the widget and app
+    }
+
     lint {
         // Installed directly, not from Google Play; the old target is deliberate (see targetSdk).
         disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
