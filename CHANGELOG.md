@@ -1,6 +1,6 @@
 # Changelog
 
-Each version's APK is attached to its release on GitHub (Releases, on the right of the repository page).
+Each version's APK, from 2.6 on, is in the [apk folder](apk/).
 The version number is shown in the widget's bottom-left corner and next to the Probe Debug title.
 
 ## 2.6

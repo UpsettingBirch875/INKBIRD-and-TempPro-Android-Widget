@@ -3,8 +3,8 @@ allows users to read thermometer readings from TempPro app and INKBIRD app via a
 
 ## Probe Temps widget
 
-**Download:** the latest APK is on the [Releases page](../../releases/latest). What changed in each
-version: [CHANGELOG.md](CHANGELOG.md).
+**Download:** the APKs are in the [apk folder](apk/) (newest: [ProbeTemps-v2.6.apk](apk/ProbeTemps-v2.6.apk)).
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 A Home screen widget that shows the probe temps from an INKBIRD ING14 / INT-14-BW (left, all 4 hub
 slots) and ThermoPro thermometers (right, "TempPro", in orange), while the TempPro and INKBIRD apps

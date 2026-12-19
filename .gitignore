@@ -5,3 +5,6 @@
 *.apk
 *.keystore
 /.kotlin
+
+# Published builds, one per version, for downloading from GitHub
+!/apk/*.apk
