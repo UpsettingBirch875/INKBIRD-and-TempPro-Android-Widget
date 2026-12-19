@@ -15,7 +15,7 @@ data class ProbeReading(
     val tipC: Double? = null,
     val ambientC: Double? = null,
     val present: Boolean = false,
-    val source: String = "",      // which thermometer (Bluetooth address); blank for the INKBIRD hub
+    val source: String = "",      // which thermometer or hub (its Bluetooth address)
 )
 
 /** A probe's alarm: a target (high only) or a range (low and high). °C. */
@@ -25,42 +25,86 @@ data class Alarm(val lowC: Double?, val highC: Double) {
 }
 
 // ---------------------------------------------------------------------------
-// INKBIRD ING14 (INT-14-BW family) hub: service 0xFF00, 4 probe slots
+// INKBIRD Bluetooth thermometers: service 0xFF00, temps on 0xFF01
 // ---------------------------------------------------------------------------
-object Ing14Protocol {
+/**
+ * Every INKBIRD model here sends its probe temps on characteristic FF01 of service
+ * FF00. What differs between models is how many probes there are, how many bytes each
+ * probe takes, and the unit. Each probe's food temp is the first 2 bytes of its slot,
+ * a signed little-endian number. Worked out from how the INKBIRD app reads each model.
+ */
+object InkbirdProtocol {
     val SERVICE: UUID = short16("ff00")
-    val TEMPS: UUID = short16("ff01")      // 4 bytes per probe slot
-    val STATE: UUID = short16("ff03")      // status bit field
-    const val PROBES = 4
+    val TEMPS: UUID = short16("ff01")
+    /** ING14 family only: which hub slots have a probe paired and connected. */
+    val STATE: UUID = short16("ff03")
 
-    fun isNameMatch(name: String?) =
-        name != null && (name == "ING14" || name.startsWith("INT-14-BW"))
+    enum class Scale { TENTHS_C, TENTHS_F, HUNDREDTHS_F }
 
-    private fun isErrorValue(v: Int) = kotlin.math.abs(v) in 32766..32768
+    data class Model(
+        val label: String,
+        val names: Set<String>,
+        val probes: Int,
+        val slotBytes: Int,
+        val scale: Scale,
+        /** Reports paired/connected slots on FF03 (the ING14 hub). */
+        val slotState: Boolean = false,
+    )
 
-    /** FF01: per slot, int16 LE internal temp then int16 LE ambient, in tenths of °C. */
-    fun parseTemps(data: ByteArray): List<Pair<Double?, Double?>> {
-        val out = mutableListOf<Pair<Double?, Double?>>()
-        for (i in 0 until PROBES) {
-            val o = i * 4
-            if (o + 4 > data.size) break
-            val internal = int16le(data, o)
-            val ambient = int16le(data, o + 2)
-            out += Pair(
-                if (isErrorValue(internal)) null else internal / 10.0,
-                if (isErrorValue(ambient)) null else ambient / 10.0,
-            )
-        }
-        return out
+    val MODELS = listOf(
+        Model("ING14", setOf("ING14", "INT-14-BW", "INT-14-BW_WH"), 4, 4, Scale.TENTHS_C, slotState = true),
+        Model("INT-14P", setOf("INT-14P-BW"), 4, 5, Scale.HUNDREDTHS_F),
+        Model("INT-14S", setOf("INT-14S-BW", "ING14S"), 4, 13, Scale.HUNDREDTHS_F),
+        Model("INT-22", setOf("INT-22-BW", "INT-22-BW-P", "INT-22I-BW", "ING22", "GB22"), 4, 5, Scale.HUNDREDTHS_F),
+        Model("INT-54", setOf("INT-54-BW", "ING54"), 4, 5, Scale.HUNDREDTHS_F),
+        Model("INT-51", setOf("INT-51-B", "INT-51E-B", "ING51"), 1, 5, Scale.HUNDREDTHS_F),
+        Model("INT-12", setOf("INT-12-BW", "INT-12I-BW"), 2, 5, Scale.TENTHS_C),
+        Model("INT-12E", setOf("INT-12E-BW"), 2, 13, Scale.TENTHS_F),
+        Model("INT-12P", setOf("INT-12P-BW", "ING12P"), 2, 19, Scale.HUNDREDTHS_F),
+        Model("INT-31", setOf("INT-31-BW", "INT-31-RW", "INT-31E-RW", "ING31R"), 1, 13, Scale.TENTHS_F),
+        Model("INT-21", setOf("INT-21-B"), 1, 4, Scale.TENTHS_C),
+        Model("INT-11C", setOf("INT-11C-B"), 1, 4, Scale.HUNDREDTHS_F),
+        Model("INT-11S", setOf("INT-11S-B"), 1, 2, Scale.TENTHS_F),
+        Model("IBT-2X", setOf("Inkbird@IBT-2X-B"), 2, 2, Scale.TENTHS_F),
+        Model("IBT-4XS", setOf("INKBIRD@IBT-4XB"), 4, 2, Scale.TENTHS_F),
+    )
+
+    /** The model a Bluetooth name belongs to, or null if it isn't one of these. */
+    fun modelFor(name: String?): Model? {
+        if (name == null) return null
+        MODELS.firstOrNull { name in it.names }?.let { return it }
+        // Other INT-14-BW variants are the ING14 hub too.
+        return if (name.startsWith("INT-14-BW")) MODELS[0] else null
     }
 
+    fun isNameMatch(name: String?) = modelFor(name) != null
+
+    /** 32766, 32767 and -32768 (7FFE, 7FFF, 8000) mean no probe, too hot or too cold. */
+    private fun isErrorValue(v: Int) = kotlin.math.abs(v) in 32766..32768
+
+    private fun toC(raw: Int, scale: Scale): Double = when (scale) {
+        Scale.TENTHS_C -> raw / 10.0
+        Scale.TENTHS_F -> (raw / 10.0 - 32) * 5 / 9
+        Scale.HUNDREDTHS_F -> (raw / 100.0 - 32) * 5 / 9
+    }
+
+    /** FF01: one food temp per probe slot in °C, null where there's no reading. */
+    fun parseTemps(model: Model, data: ByteArray): List<Double?> =
+        (0 until model.probes).map { i ->
+            val o = i * model.slotBytes
+            if (o + 2 > data.size) return@map null
+            val raw = int16le(data, o)
+            if (isErrorValue(raw)) null
+            else toC(raw, model.scale).takeIf { it > -40.0 && it < 400.0 }
+        }
+
     /**
-     * FF03: 16 status bits per slot, least significant bit first; bit 0 = a probe is
-     * paired into this slot and connected. A probe re-paired by the INKBIRD app shows
-     * up here, so new probes appear on the widget by themselves.
+     * FF03 (ING14): 16 status bits per slot, least significant bit first; bit 0 = a
+     * probe is paired into this slot and connected. A probe re-paired by the INKBIRD app
+     * shows up here, so new probes appear on the widget by themselves.
      */
-    fun parseConnected(data: ByteArray): List<Boolean> =
-        (0 until PROBES).map { i ->
+    fun parseConnected(data: ByteArray, slots: Int = 4): List<Boolean> =
+        (0 until slots).map { i ->
             val bit = i * 16
             val byteIndex = bit / 8
             byteIndex < data.size && ((data[byteIndex].toInt() shr (bit % 8)) and 1) == 1

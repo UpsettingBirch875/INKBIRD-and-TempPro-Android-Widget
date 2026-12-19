@@ -30,7 +30,7 @@ object ProbeStore {
 
     private val devices = linkedMapOf(
         TEMPPRO to Device("TempPro", "TempPro", "cn.com.adsmart.wifibbq"),
-        INKBIRD to Device("INKBIRD ING14", "INKBIRD", "com.inkbird.inkbirdapp"),
+        INKBIRD to Device("INKBIRD", "INKBIRD", "com.inkbird.inkbirdapp"),
     )
 
     fun all(): List<Pair<String, Device>> = synchronized(this) { devices.toList() }
@@ -76,6 +76,8 @@ object ProbeStore {
         appContext = ctx.applicationContext
         val current = addressMap(ctx)
         if (current[address] == key) return
+        // The first INKBIRD hub keeps the probe names set when there could be only one.
+        if (key == INKBIRD && current.values.none { it == INKBIRD }) Custom.adoptUnscoped(INKBIRD, address)
         val updated = current + (address to key)
         addresses = updated
         ctx.getSharedPreferences(PREFS, 0).edit()
@@ -138,6 +140,7 @@ object ProbeStore {
     fun load(ctx: Context) {
         appContext = ctx.applicationContext
         Custom.init(ctx)
+        knownAddresses(ctx, INKBIRD).firstOrNull()?.let { Custom.adoptUnscoped(INKBIRD, it) }
         val s = ctx.getSharedPreferences(PREFS, 0).getString("devices", null) ?: return
         val root = runCatching { JSONObject(s) }.getOrNull() ?: return
         synchronized(this) {

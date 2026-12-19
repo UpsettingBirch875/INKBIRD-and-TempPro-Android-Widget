@@ -69,9 +69,9 @@ object Custom {
     fun setUnit(u: Unit) = p()?.edit()?.putString("unit", u.name)?.apply()
 
     // ---- probes ----
-    // INKBIRD probes are identified by slot number. TempPro probes also by their
-    // thermometer ("scope", its Bluetooth address), so several thermometers can each
-    // have their own names, icons and alarms.
+    // A probe is identified by its device ("scope", the hub's or thermometer's Bluetooth
+    // address) and its number there, so each device has its own names, icons and alarms.
+    // Settings saved before that (no scope) are the fallback.
 
     private fun probeKey(what: String, key: String, scope: String, n: Int) =
         if (scope.isEmpty()) "${what}_${key}_$n" else "${what}_${key}_${scope}_$n"
@@ -115,7 +115,25 @@ object Custom {
         e.apply()
     }
 
-    // ---- ThermoPro thermometers the widget has read ----
+    /**
+     * Give probe names and icons saved before devices had their own settings (version
+     * 2.6 and earlier, one INKBIRD hub) to this device, so a second hub starts fresh.
+     */
+    fun adoptUnscoped(key: String, scope: String) {
+        val p = p() ?: return
+        val e = p.edit()
+        var moved = false
+        for (what in listOf("name", "icon")) for (n in 1..MAX_ROWS) {
+            val old = probeKey(what, key, "", n)
+            val v = p.getString(old, null) ?: continue
+            if (!p.contains(probeKey(what, key, scope, n))) e.putString(probeKey(what, key, scope, n), v)
+            e.remove(old)
+            moved = true
+        }
+        if (moved) e.apply()
+    }
+
+    // ---- thermometers and hubs the widget has read ----
     fun rememberDevice(address: String, name: String?, probeSlots: Int) {
         val e = p()?.edit() ?: return
         if (!name.isNullOrBlank()) e.putString("devname_$address", name)
@@ -123,12 +141,14 @@ object Custom {
         e.apply()
     }
 
-    fun deviceModel(address: String): String = p()?.getString("devname_$address", null) ?: "ThermoPro"
+    fun deviceModelOrNull(address: String): String? = p()?.getString("devname_$address", null)
+    fun deviceModel(address: String, fallback: String = "ThermoPro"): String = deviceModelOrNull(address) ?: fallback
     fun probeSlots(address: String): Int = (p()?.getInt("slots_$address", 0) ?: 0).takeIf { it > 0 } ?: 4
 
-    fun nickname(address: String): String =
-        p()?.getString("nick_$address", null)?.takeIf { it.isNotBlank() } ?: deviceModel(address)
+    fun nickname(address: String, fallback: String = "ThermoPro"): String =
+        p()?.getString("nick_$address", null)?.takeIf { it.isNotBlank() } ?: deviceModel(address, fallback)
     fun setNickname(address: String, v: String) = p()?.edit()?.putString("nick_$address", v.trim())?.apply()
 
-    const val PROBES_PER_COLUMN = 4
+    /** Most probes one widget column shows (all of a column's devices together). */
+    const val MAX_ROWS = 8
 }

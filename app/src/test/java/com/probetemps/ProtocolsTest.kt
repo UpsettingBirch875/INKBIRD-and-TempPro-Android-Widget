@@ -9,30 +9,55 @@ class ProtocolsTest {
 
     private fun bytes(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
+    private fun model(name: String) = InkbirdProtocol.modelFor(name)!!
+
     @Test
     fun ing14Temps() {
-        // slot 1: 63.5°C internal, 107.0°C ambient; slots 2-4: error values (no probe)
+        // slot 1: 63.5°C internal (107.0°C ambient, ignored); slots 2-4: error values (no probe)
         val d = bytes("7b022e04" + "fe7ffe7f" + "ff7fff7f" + "00800080" + "f000")
-        val t = Ing14Protocol.parseTemps(d)
-        assertEquals(63.5, t[0].first!!, 0.001)
-        assertEquals(107.0, t[0].second!!, 0.001)
-        assertNull(t[1].first)
-        assertNull(t[2].first)
-        assertNull(t[3].second)
+        val t = InkbirdProtocol.parseTemps(model("ING14"), d)
+        assertEquals(4, t.size)
+        assertEquals(63.5, t[0]!!, 0.001)
+        assertNull(t[1])
+        assertNull(t[2])
+        assertNull(t[3])
     }
 
     @Test
     fun ing14Connected() {
         // slots 1 and 3 have a probe
         val d = bytes("0100" + "0000" + "0100" + "0000" + "00")
-        assertEquals(listOf(true, false, true, false), Ing14Protocol.parseConnected(d))
+        assertEquals(listOf(true, false, true, false), InkbirdProtocol.parseConnected(d))
     }
 
     @Test
-    fun ing14Names() {
-        assertTrue(Ing14Protocol.isNameMatch("ING14"))
-        assertTrue(Ing14Protocol.isNameMatch("INT-14-BW_WH"))
-        assertEquals(false, Ing14Protocol.isNameMatch("ING14S")) // different hardware, different format
+    fun inkbirdNames() {
+        assertEquals("ING14", model("ING14").label)
+        assertEquals("ING14", model("INT-14-BW_WH").label)
+        assertEquals("INT-14S", model("ING14S").label) // different hardware, different format
+        assertEquals("IBT-4XS", model("INKBIRD@IBT-4XB").label)
+        assertNull(InkbirdProtocol.modelFor("TP938"))
+        assertNull(InkbirdProtocol.modelFor(null))
+    }
+
+    @Test
+    fun inkbirdHundredthsF() {
+        // INT-14P: 5 bytes a probe, hundredths of °F. 16500 = 165.00°F = 73.89°C; probe 2 none.
+        val d = bytes("7440" + "0000" + "00" + "fe7f" + "0000" + "00" + "7440" + "0000" + "00" + "7440" + "0000" + "00" + "1027")
+        val t = InkbirdProtocol.parseTemps(model("INT-14P-BW"), d)
+        assertEquals(73.889, t[0]!!, 0.01)
+        assertNull(t[1])
+        assertEquals(73.889, t[3]!!, 0.01)
+    }
+
+    @Test
+    fun inkbirdTenthsF() {
+        // IBT-2X: 2 bytes a probe, tenths of °F. 2030 = 203.0°F = 95°C; 7FFE = no probe.
+        val t = InkbirdProtocol.parseTemps(model("Inkbird@IBT-2X-B"), bytes("ee07fe7f"))
+        assertEquals(95.0, t[0]!!, 0.001)
+        assertNull(t[1])
+        // Too short for a probe's slot: no reading rather than a wrong one.
+        assertNull(InkbirdProtocol.parseTemps(model("INT-12-BW"), bytes("e803"))[1])
     }
 
     @Test

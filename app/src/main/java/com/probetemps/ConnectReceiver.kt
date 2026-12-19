@@ -25,7 +25,7 @@ class ConnectReceiver : BroadcastReceiver() {
         val name = runCatching { device?.name }.getOrNull()
         ProbeStore.load(ctx) // also loads remembered addresses, for a thermometer Android lost the name of
         if (!Custom.readAlong()) return
-        if (Ing14Protocol.isNameMatch(name) || ThermoProClient.isNameMatch(name) ||
+        if (InkbirdProtocol.isNameMatch(name) || ThermoProClient.isNameMatch(name) ||
             (device != null && ProbeStore.keyForAddress(device.address) != null)
         ) {
             runCatching { ProbeService.start(ctx) }

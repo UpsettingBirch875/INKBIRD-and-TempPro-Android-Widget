@@ -29,8 +29,8 @@ import java.util.Date
  * It also steps out regularly and rejoins only if the link stays up without it, so even
  * on a phone that lets it hold a link, a thermometer is never kept from its app for long.
  *
- * INKBIRD is one hub. TempPro can be several ThermoPro thermometers at once; their
- * probes are shown together in the widget's TempPro column.
+ * Each column can be several devices at once: INKBIRD hubs and thermometers on the
+ * left, ThermoPro thermometers on the right. A column's probes are shown together.
  */
 @SuppressLint("MissingPermission") // checked in hasPermission() before any Bluetooth call
 class ProbeService : Service() {
@@ -39,7 +39,11 @@ class ProbeService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val joined = mutableMapOf<String, Joined>()                 // by device address
-    private val tempProProbes = linkedMapOf<String, List<ProbeReading>>()  // by device address
+    /** Each brand's latest probes, by device address. */
+    private val probesByDevice = mapOf(
+        ProbeStore.TEMPPRO to linkedMapOf<String, List<ProbeReading>>(),
+        ProbeStore.INKBIRD to linkedMapOf<String, List<ProbeReading>>(),
+    )
     /** Connected devices that turned out not to be a thermometer; not checked again this run. */
     private val notOurs = mutableSetOf<String>()
     /** When each connection was first seen. The widget joins only once the app has had time to set it up. */
@@ -87,7 +91,7 @@ class ProbeService : Service() {
     private fun keyFor(d: BluetoothDevice): String? {
         val name = runCatching { d.name }.getOrNull()
         return when {
-            Ing14Protocol.isNameMatch(name) -> ProbeStore.INKBIRD
+            InkbirdProtocol.isNameMatch(name) -> ProbeStore.INKBIRD
             ThermoProClient.isNameMatch(name) -> ProbeStore.TEMPPRO
             // TempPro reconnects by address without searching first, so after a phone or
             // Bluetooth restart Android may not know a thermometer's name. Fall back to
@@ -107,6 +111,12 @@ class ProbeService : Service() {
         val addresses = connected.map { it.address }.toSet()
         firstSeen.keys.retainAll(addresses)
         joined.entries.filter { it.key !in addresses }.forEach { (address, j) -> left(address, j.client) }
+        // A device whose link ended while the widget had stepped out: drop its temps.
+        for ((key, byDevice) in probesByDevice) {
+            if (byDevice.keys.retainAll(addresses) && byDevice.isNotEmpty()) {
+                ProbeStore.update(this, key) { it.copy(probes = merged(key)) }
+            }
+        }
 
         // Safety net: step out of every connection regularly, even a ride-along one, in
         // case this phone lets the widget hold it after all. Then rejoin only once the link
@@ -116,8 +126,7 @@ class ProbeService : Service() {
             .forEach { (address, j) ->
                 j.client.close()
                 joined.remove(address)
-                tempProProbes.remove(address)
-                firstSeen[address] = now
+                firstSeen[address] = now // its last temps stay on the widget meanwhile
             }
         // Which brands still have a link up (the widget keeps their last temps meanwhile).
         val linkedBrands = connected.filter { it.address !in notOurs }.mapNotNull { keyFor(it) }.toSet()
@@ -158,9 +167,20 @@ class ProbeService : Service() {
         val address = device.address
         Log.i(GattClient.TAG, "joining $key $address known=$known")
         val name = runCatching { device.name }.getOrNull()
+        // An INKBIRD model is known by its name, or by what it was the last time.
+        // (Version 2.6 saved no model; then it was the ING14, the only one 2.6 read.)
+        val model = if (key == ProbeStore.INKBIRD) {
+            val saved = Custom.deviceModelOrNull(address)
+            InkbirdProtocol.modelFor(name)
+                ?: InkbirdProtocol.MODELS.firstOrNull { it.label == saved }
+                ?: if (saved == null) InkbirdProtocol.MODELS[0] else null
+        } else null
+        if (key == ProbeStore.INKBIRD && model == null) { notOurs += address; return }
         val onUpdate = { list: List<ProbeReading> ->
             ProbeStore.rememberAddress(this, key, address)
-            if (key == ProbeStore.TEMPPRO) {
+            if (model != null) {
+                Custom.rememberDevice(address, model.label, model.probes)
+            } else {
                 val slots = (joined[address]?.client as? ThermoProClient)?.slotCount ?: 0
                 Custom.rememberDevice(address, name, maxOf(slots, list.maxOfOrNull { it.number } ?: 0))
             }
@@ -177,7 +197,7 @@ class ProbeService : Service() {
             if (!known) notOurs += address
         }
         val client = when (key) {
-            ProbeStore.INKBIRD -> Ing14Client(this, device, onUpdate, onGone, onWrong)
+            ProbeStore.INKBIRD -> InkbirdClient(this, device, model!!, onUpdate, onGone, onWrong)
             else -> ThermoProClient(this, device, onUpdate, onAlarm, onGone, onWrong)
         }
         joined[address] = Joined(key, client)
@@ -185,21 +205,19 @@ class ProbeService : Service() {
     }
 
     private fun publish(key: String, address: String, list: List<ProbeReading>) {
-        val probes = if (key == ProbeStore.TEMPPRO) {
-            tempProProbes[address] = list
-            mergedTempPro()
-        } else list
+        probesByDevice.getValue(key)[address] = list
+        val probes = merged(key)
         ProbeStore.update(this, key) {
             it.copy(status = ProbeStore.Status.LIVE, probes = probes, updatedAt = System.currentTimeMillis())
         }
     }
 
     /**
-     * Every ThermoPro's probes, in a fixed order (by thermometer, then probe). Each probe
-     * keeps its own thermometer and number, so its name, icon and alarm follow it.
+     * All of a brand's probes, in a fixed order (by device, then probe). Each probe keeps
+     * its own device and number, so its name, icon and alarm follow it.
      */
-    private fun mergedTempPro(): List<ProbeReading> =
-        tempProProbes.toSortedMap().values.flatten()
+    private fun merged(key: String): List<ProbeReading> =
+        probesByDevice.getValue(key).toSortedMap().values.flatten()
 
     private fun left(address: String, c: GattClient) {
         c.close()
@@ -207,12 +225,10 @@ class ProbeService : Service() {
         if (j?.client !== c) return
         joined.remove(address)
         if (!ProbeStore.running) return
-        if (j.key == ProbeStore.TEMPPRO) {
-            tempProProbes.remove(address)
-            if (joined.values.any { it.key == ProbeStore.TEMPPRO }) {
-                ProbeStore.update(this, j.key) { it.copy(probes = mergedTempPro()) }
-                return
-            }
+        probesByDevice[j.key]?.remove(address)
+        if (joined.values.any { it.key == j.key }) {
+            ProbeStore.update(this, j.key) { it.copy(probes = merged(j.key)) }
+            return
         }
         ProbeStore.update(this, j.key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
     }
@@ -262,7 +278,7 @@ class ProbeService : Service() {
         handler.removeCallbacksAndMessages(null)
         joined.values.forEach { it.client.close() }
         joined.clear()
-        tempProProbes.clear()
+        probesByDevice.values.forEach { it.clear() }
         ProbeStore.removeListener(onStoreChanged)
         for ((key, _) in ProbeStore.all()) {
             ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.OFF, probes = emptyList()) }

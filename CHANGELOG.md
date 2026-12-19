@@ -3,6 +3,16 @@
 Each version's APK, from 2.6 on, is in the [apk folder](apk/).
 The version number is shown in the widget's bottom-left corner and next to the Probe Debug title.
 
+## 2.7
+- More INKBIRD models: INT-14P, INT-14S, INT-22, INT-54, INT-51, INT-12, INT-12E, INT-12P, INT-31,
+  INT-21, INT-11C, INT-11S, IBT-2X and IBT-4XS, alongside the ING14. Worked out from the INKBIRD app;
+  only the ING14 has been tried with a real device.
+- Several INKBIRD devices at once, such as a second ING14 hub. They share the INKBIRD column, and each
+  gets its own section in Settings (nickname, probe names and icons, Remove). Your existing ING14 probe
+  names and icons move to your current hub.
+- Up to 8 probes per column (INKBIRD and TempPro). The widget shows 4 rows until a column needs more,
+  then up to 8 with smaller text. Make the widget taller for 7-8 rows.
+
 ## 2.6
 - Version number shown on the widget (bottom left) and in the Probe Debug app (next to the title).
 

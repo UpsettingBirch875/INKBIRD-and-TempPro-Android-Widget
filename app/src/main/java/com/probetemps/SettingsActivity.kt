@@ -15,8 +15,9 @@ import android.widget.ScrollView
 import android.widget.Spinner
 
 /**
- * Settings: units, each column's name and colour, each probe's name and icon, and for
- * each TempPro thermometer its nickname and its probes' alarms.
+ * Settings: units, each column's name and colour, and for each INKBIRD hub or
+ * thermometer and each TempPro thermometer its nickname and its probes' names and icons
+ * (and TempPro probes' alarms).
  * Changes are saved and shown on the widget as soon as you leave this screen.
  */
 class SettingsActivity : Activity() {
@@ -103,36 +104,37 @@ class SettingsActivity : Activity() {
         saves += { Custom.setColor(key, Custom.COLORS[colour.selectedItemPosition.coerceAtLeast(0)].value) }
         list.addView(colour)
 
-        if (key == ProbeStore.INKBIRD) {
-            for (n in 1..Custom.PROBES_PER_COLUMN) probe(key, "", n, withAlarm = false)
-            return
-        }
-
-        // TempPro: each thermometer the widget has read gets its own settings.
+        // Each hub or thermometer the widget has read gets its own settings.
         val known = ProbeStore.knownAddresses(this, key)
         if (known.isEmpty()) {
-            list.addView(text("Your ThermoPro thermometers show up here once the widget has read them.", 14f, MUTED).apply {
+            val what = if (key == ProbeStore.INKBIRD) "INKBIRD hubs and thermometers" else "ThermoPro thermometers"
+            list.addView(text("Your $what show up here once the widget has read them.", 14f, MUTED).apply {
                 setPadding(0, dp(12), 0, 0)
             })
             return
         }
-        known.forEach { thermometer(key, it) }
+        known.forEach { device(key, it) }
+        list.addView(text("A column shows up to ${Custom.MAX_ROWS} probes in all.", 13f, MUTED).apply {
+            setPadding(0, dp(12), 0, 0)
+        })
     }
 
-    private fun thermometer(key: String, address: String) {
-        list.addView(text("${Custom.deviceModel(address)}  ·  $address", 14f, TEXT, bold = true).apply {
+    private fun device(key: String, address: String) {
+        val model = Custom.deviceModel(address, if (key == ProbeStore.INKBIRD) "INKBIRD" else "ThermoPro")
+        list.addView(text("$model  ·  $address", 14f, TEXT, bold = true).apply {
             setPadding(0, dp(20), 0, 0)
         })
-        label("Nickname (used when several thermometers share the column)")
-        val nick = field(if (Custom.nickname(address) == Custom.deviceModel(address)) "" else Custom.nickname(address),
-            Custom.deviceModel(address))
+        label("Nickname (used when several devices share the column)")
+        val nick = field(if (Custom.nickname(address, model) == model) "" else Custom.nickname(address, model), model)
         saves += { Custom.setNickname(address, nick.text.toString()) }
         list.addView(nick)
 
-        for (n in 1..Custom.probeSlots(address).coerceAtMost(ThermoProClient.MAX)) probe(key, address, n, withAlarm = true)
+        val inkbird = key == ProbeStore.INKBIRD
+        val slots = Custom.probeSlots(address).coerceAtMost(if (inkbird) Custom.MAX_ROWS else ThermoProClient.MAX)
+        for (n in 1..slots) probe(key, address, n, withAlarm = !inkbird)
 
         list.addView(Button(this).apply {
-            text = "Remove this thermometer"
+            text = if (inkbird) "Remove this device" else "Remove this thermometer"
             setOnClickListener { confirmRemove(address) }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
     }

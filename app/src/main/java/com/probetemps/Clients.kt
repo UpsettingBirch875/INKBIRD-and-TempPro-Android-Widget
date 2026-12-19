@@ -6,58 +6,60 @@ import android.content.Context
 import java.util.UUID
 
 /**
- * INKBIRD ING14, on the connection the INKBIRD app opened. The INKBIRD app has
- * already done the hub's security check on that connection. This listens for the temps
- * and slot status the hub sends by itself; it reads them once on joining, and again
- * only if the hub stops sending (every 30 seconds at most, less often than the INKBIRD
- * app's own reads). A read's answer goes only to this client.
+ * An INKBIRD thermometer or hub (ING14 and the other models in [InkbirdProtocol]), on
+ * the connection the INKBIRD app opened. The INKBIRD app has already done the device's
+ * security check on that connection. This listens for the temps (and, on the ING14, the
+ * slot status) the device sends by itself; it reads them once on joining, and again
+ * only if the device stops sending (every 30 seconds at most, less often than the
+ * INKBIRD app's own reads). A read's answer goes only to this client. Nothing is written.
  */
-class Ing14Client(
+class InkbirdClient(
     context: Context,
     device: BluetoothDevice,
+    val model: InkbirdProtocol.Model,
     private val onUpdate: (List<ProbeReading>) -> Unit,
     onDisconnected: (GattClient) -> Unit,
     onWrongDevice: (GattClient) -> Unit,
 ) : GattClient(context, device, onDisconnected, onWrongDevice) {
 
-    override val tag = "ING14"
-    override fun matches(g: BluetoothGatt) = g.getService(Ing14Protocol.SERVICE) != null
-    private val P = Ing14Protocol
-    private var temps: List<Pair<Double?, Double?>> = emptyList()
+    override val tag = "INKBIRD ${model.label}"
+    override fun matches(g: BluetoothGatt) = g.getService(P.SERVICE)?.getCharacteristic(P.TEMPS) != null
+    private val P = InkbirdProtocol
+    private var temps: List<Double?> = emptyList()
     private var connected: List<Boolean>? = null
 
-    private fun readBoth() {
+    private fun readAll() {
         char(P.SERVICE, P.TEMPS)?.let { read(it) }
-        char(P.SERVICE, P.STATE)?.let { read(it) }
+        if (model.slotState) char(P.SERVICE, P.STATE)?.let { read(it) }
     }
 
-    /** Only if the hub has stopped sending temps by itself; normally nothing is read. */
+    /** Only if the device has stopped sending temps by itself; normally nothing is read. */
     private val fallback = object : Runnable {
         override fun run() {
-            if (!notifiedWithin(P.TEMPS, 25_000)) readBoth()
+            if (!notifiedWithin(P.TEMPS, 25_000)) readAll()
             handler.postDelayed(this, 30_000)
         }
     }
 
     override fun onReady(g: BluetoothGatt) {
         char(P.SERVICE, P.TEMPS)?.let { listen(it) }
-        char(P.SERVICE, P.STATE)?.let { listen(it) }
-        readBoth() // once, so the widget has temps straight away
+        if (model.slotState) char(P.SERVICE, P.STATE)?.let { listen(it) }
+        readAll() // once, so the widget has temps straight away
         handler.postDelayed(fallback, 30_000)
     }
 
     override fun onValue(uuid: UUID, value: ByteArray) {
         when (uuid) {
-            P.TEMPS -> { temps = P.parseTemps(value); publish() }
-            P.STATE -> { connected = P.parseConnected(value); publish() }
+            P.TEMPS -> { temps = P.parseTemps(model, value); publish() }
+            P.STATE -> if (model.slotState) { connected = P.parseConnected(value, model.probes); publish() }
         }
     }
 
+    /** Every probe slot the model has, so the widget keeps them in place. */
     private fun publish() {
-        onUpdate((0 until P.PROBES).map { i ->
+        onUpdate((0 until model.probes).map { i ->
             val t = temps.getOrNull(i)
-            val hasTemp = t?.first != null || t?.second != null
-            ProbeReading(i + 1, t?.first, t?.second, present = connected?.getOrNull(i) ?: hasTemp)
+            ProbeReading(i + 1, t, null, present = connected?.getOrNull(i) ?: (t != null), source = device.address)
         })
     }
 }
