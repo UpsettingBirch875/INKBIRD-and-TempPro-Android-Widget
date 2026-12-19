@@ -41,6 +41,14 @@ class ProbeService : Service() {
             shutdown()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_PAUSE && ProbeStore.running) {
+            pause()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_RESUME && ProbeStore.running) {
+            resume()
+            return START_STICKY
+        }
         startInForeground()
         if (!ProbeStore.running) {
             ProbeStore.running = true
@@ -65,9 +73,34 @@ class ProbeService : Service() {
         stopSelf()
     }
 
+    /** Let go of both thermometers for a few minutes, then reconnect automatically. */
+    private fun pause() {
+        ProbeStore.pausedUntil = System.currentTimeMillis() + PAUSE_MS
+        handler.removeCallbacksAndMessages(null)
+        stopScan()
+        ing14?.close(); ing14 = null
+        tempSpike?.close(); tempSpike = null
+        for ((key, _) in ProbeStore.all()) {
+            ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.PAUSED) }
+        }
+        handler.postDelayed({ resume() }, PAUSE_MS)
+    }
+
+    private fun resume() {
+        handler.removeCallbacksAndMessages(null)
+        ProbeStore.pausedUntil = 0
+        for ((key, _) in ProbeStore.all()) {
+            ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.SEARCHING) }
+        }
+        // If the other app is still connected, the thermometer stays hidden and this keeps
+        // looking until it is free again.
+        startScan()
+    }
+
     private fun stopEverything() {
         if (!ProbeStore.running) return
         ProbeStore.running = false
+        ProbeStore.pausedUntil = 0
         handler.removeCallbacksAndMessages(null)
         stopScan()
         ing14?.close(); ing14 = null
@@ -112,7 +145,7 @@ class ProbeService : Service() {
     }
 
     private fun startScan() {
-        if (scanning || !ProbeStore.running) return
+        if (scanning || !ProbeStore.running || ProbeStore.paused()) return
         val scanner = adapter?.bluetoothLeScanner ?: run {
             handler.postDelayed({ startScan() }, 10_000); return // Bluetooth is off
         }
@@ -191,23 +224,33 @@ class ProbeService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
+        val pauseOrResume = if (ProbeStore.paused())
+            Notification.Action.Builder(null, "Resume now", PendingIntent.getService(
+                this, 3, Intent(this, ProbeService::class.java).setAction(ACTION_RESUME), PendingIntent.FLAG_IMMUTABLE)).build()
+        else
+            Notification.Action.Builder(null, "Pause 5 min", PendingIntent.getService(
+                this, 2, Intent(this, ProbeService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE)).build()
         val stop = PendingIntent.getService(
             this, 1, Intent(this, ProbeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_probe)
-            .setContentTitle("Reading probe temps")
+            .setContentTitle(if (ProbeStore.paused()) "Paused so the thermometer apps can connect" else "Reading probe temps")
             .setContentText(summary)
             .setStyle(Notification.BigTextStyle().bigText(summary))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
+            .addAction(pauseOrResume)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
     }
 
     companion object {
         const val ACTION_STOP = "com.probetemps.STOP"
+        const val ACTION_PAUSE = "com.probetemps.PAUSE"
+        const val ACTION_RESUME = "com.probetemps.RESUME"
+        const val PAUSE_MS = 5 * 60_000L
         private const val CHANNEL = "probe"
         private const val NOTIF_ID = 1
 
@@ -217,10 +260,19 @@ class ProbeService : Service() {
             ProbeStore.Status.CONNECTING -> "Connecting"
             ProbeStore.Status.CONNECTED -> "Connected"
             ProbeStore.Status.LOST -> "Reconnecting"
+            ProbeStore.Status.PAUSED -> "Paused"
         }
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, ProbeService::class.java))
+        }
+
+        fun pause(ctx: Context) {
+            ctx.startService(Intent(ctx, ProbeService::class.java).setAction(ACTION_PAUSE))
+        }
+
+        fun resume(ctx: Context) {
+            ctx.startService(Intent(ctx, ProbeService::class.java).setAction(ACTION_RESUME))
         }
 
         fun stop(ctx: Context) {

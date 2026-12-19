@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private lateinit var readings: TextView
     private lateinit var startStop: Button
     private lateinit var units: Button
+    private lateinit var pause: Button
 
     private val refresh: () -> Unit = { runOnUiThread { render() } }
 
@@ -50,6 +51,13 @@ class MainActivity : Activity() {
         })
         startStop = Button(this).apply { setOnClickListener { toggle() } }
         col.addView(startStop, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        pause = Button(this).apply {
+            setOnClickListener {
+                if (ProbeStore.paused()) ProbeService.resume(this@MainActivity) else ProbeService.pause(this@MainActivity)
+                postDelayed({ render() }, 300)
+            }
+        }
+        col.addView(pause, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         units = Button(this).apply {
             setOnClickListener {
                 ProbeStore.setUseF(this@MainActivity, !ProbeStore.useF(this@MainActivity))
@@ -65,7 +73,9 @@ class MainActivity : Activity() {
         }
         col.addView(readings)
         col.addView(TextView(this).apply {
-            text = "To add the widget: touch and hold your Home screen, tap Widgets, then find Probe Temps."
+            text = "To pair a new probe: tap Pause, then pair it in the INKBIRD or Temp Pro app and close that app. " +
+                "Probe Temps reconnects by itself after 5 minutes (or tap Resume) and shows the new probe.\n\n" +
+                "To add the widget: touch and hold your Home screen, tap Widgets, then find Probe Temps."
             textSize = 14f
             alpha = 0.7f
         })
@@ -88,6 +98,8 @@ class MainActivity : Activity() {
     private fun render() {
         val useF = ProbeStore.useF(this)
         startStop.text = if (ProbeStore.running) "Stop reading" else "Start reading"
+        pause.visibility = if (ProbeStore.running) android.view.View.VISIBLE else android.view.View.GONE
+        pause.text = if (ProbeStore.paused()) "Resume now" else "Pause 5 min (to pair a probe)"
         units.text = if (useF) "Showing °F (tap for °C)" else "Showing °C (tap for °F)"
         readings.text = ProbeStore.all().joinToString("\n\n") { (_, d) ->
             val head = "${d.title}: ${if (ProbeStore.running) ProbeService.statusWord(d.status) else "Off"}"

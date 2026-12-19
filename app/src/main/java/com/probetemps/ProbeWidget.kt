@@ -47,6 +47,7 @@ class ProbeWidget : AppWidgetProvider() {
                 R.id.updated,
                 when {
                     !running -> "Tap to start"
+                    ProbeStore.paused() -> "Paused"
                     newest > 0 -> DateFormat.getTimeFormat(ctx).format(Date(newest))
                     else -> "Searching"
                 }
@@ -79,6 +80,7 @@ class ProbeWidget : AppWidgetProvider() {
             if (shown.isEmpty()) {
                 val msg = when {
                     !running -> "Not connected"
+                    d.status == ProbeStore.Status.PAUSED -> "Paused for pairing"
                     d.status == ProbeStore.Status.CONNECTED -> "No probes out of the dock"
                     else -> "Looking for thermometer"
                 }

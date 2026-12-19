@@ -108,11 +108,15 @@ class TempSpikeClient(
     private val seen = BooleanArray(P.MAX_PROBES)
     private var pendingIndex = -1
 
+    private var lastHeard = 0L
     private val askNext = Runnable { askProbe(pendingIndex + 1) }
-    private val cycle = object : Runnable {
+
+    // Like the Temp Pro app: ask once after connecting, then listen to the readings the
+    // thermometer pushes by itself. Only ask again if it has gone quiet.
+    private val watchdog = object : Runnable {
         override fun run() {
-            askProbe(0)
-            handler.postDelayed(this, 5_000)
+            if (System.currentTimeMillis() - lastHeard > 15_000) askProbe(0)
+            handler.postDelayed(this, 10_000)
         }
     }
 
@@ -122,7 +126,9 @@ class TempSpikeClient(
             Log.w(TAG, "TempSpike service not found"); return
         }
         enableNotify(notify)
-        handler.postDelayed(cycle, 800)
+        lastHeard = System.currentTimeMillis()
+        handler.postDelayed({ askProbe(0) }, 800)
+        handler.postDelayed(watchdog, 10_000)
     }
 
     private fun askProbe(index: Int) {
@@ -136,6 +142,7 @@ class TempSpikeClient(
 
     override fun onValue(uuid: UUID, value: ByteArray) {
         if (uuid != P.NOTIFY) return
+        lastHeard = System.currentTimeMillis()
         when (val m = P.parse(value)) {
             is TempSpikeProtocol.Message.Reading -> {
                 val i = pendingIndex

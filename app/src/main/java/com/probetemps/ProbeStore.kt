@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 
 /** Latest readings, saved so the widget can draw them even after the app process restarts. */
 object ProbeStore {
-    enum class Status { OFF, SEARCHING, CONNECTING, CONNECTED, LOST }
+    enum class Status { OFF, SEARCHING, CONNECTING, CONNECTED, LOST, PAUSED }
 
     data class Device(
         val title: String,
@@ -23,6 +23,10 @@ object ProbeStore {
     private val listeners = mutableListOf<() -> Unit>()
 
     @Volatile var running = false
+
+    /** While paused, the thermometers are left free so their own apps can connect (for example to pair a new probe). */
+    @Volatile var pausedUntil = 0L
+    fun paused() = pausedUntil > System.currentTimeMillis()
 
     private val devices = linkedMapOf(
         TEMPSPIKE to Device("TempSpike TP963"),
