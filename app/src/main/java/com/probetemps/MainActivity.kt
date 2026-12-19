@@ -113,9 +113,8 @@ class MainActivity : Activity() {
         if (!::cards.isInitialized) return
         if (!ProbeStore.running) ProbeStore.load(this)
         cards.removeAllViews()
-        card(ProbeStore.INKBIRD, slots = (1..Custom.PROBES_PER_COLUMN).toList())
-        val tp = ProbeStore.get(ProbeStore.TEMPPRO)
-        card(ProbeStore.TEMPPRO, slots = tp.probes.filter { it.present }.map { it.number })
+        card(ProbeStore.INKBIRD)
+        card(ProbeStore.TEMPPRO)
 
         val newest = ProbeStore.all().map { it.second }.filter { it.status == ProbeStore.Status.LIVE }
             .maxOfOrNull { it.updatedAt } ?: 0
@@ -128,10 +127,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun card(key: String, slots: List<Int>) {
+    private fun card(key: String) {
         val d = ProbeStore.get(key)
         val color = Custom.color(key)
         val live = d.status == ProbeStore.Status.LIVE
+        val rows = Rows.of(key, d)
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.card_bg)
@@ -146,19 +146,27 @@ class MainActivity : Activity() {
             !live -> c.addView(text("Open the ${d.appName} app and connect your thermometer.", 14f, MUTED).apply {
                 setPadding(0, dp(10), 0, dp(4))
             })
-            slots.isEmpty() -> c.addView(text("Connected. Waiting for a probe.", 14f, MUTED).apply {
+            rows.isEmpty() -> c.addView(text("Connected. Waiting for a probe.", 14f, MUTED).apply {
                 setPadding(0, dp(10), 0, dp(4))
             })
-            else -> slots.forEach { n ->
-                val p = d.probes.firstOrNull { it.number == n }
-                val has = p != null && p.present && p.tipC != null
+            else -> rows.forEach { r ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(10), 0, 0)
                 }
-                row.addView(text(Custom.probeLabel(key, n), 15f, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(text(if (has) ProbeStore.format(p!!.tipC) else "—", 24f, if (has) color else MUTED, bold = true))
+                row.addView(text(r.label, 15f, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+                r.alarmText?.let {
+                    row.addView(text(it, 13f, if (r.alarmHit) Rows.ALARM_HIT_COLOR else Rows.ALARM_COLOR).apply {
+                        setPadding(0, 0, dp(12), 0)
+                    })
+                }
+                val tempColor = when {
+                    r.tipC == null -> MUTED
+                    r.alarmHit -> Rows.ALARM_HIT_COLOR
+                    else -> color
+                }
+                row.addView(text(r.tipC?.let { ProbeStore.format(it) } ?: "—", 24f, tempColor, bold = true))
                 c.addView(row)
             }
         }

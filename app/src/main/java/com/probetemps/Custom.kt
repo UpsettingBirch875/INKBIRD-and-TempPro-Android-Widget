@@ -3,7 +3,10 @@ package com.probetemps
 import android.content.Context
 import android.content.SharedPreferences
 
-/** The user's customisations: column names and colours, units, and each probe's name and icon. */
+/**
+ * The user's customisations: column names and colours, units, each probe's name and
+ * icon, TempPro thermometers' nicknames, and TempPro probe alarms.
+ */
 object Custom {
     private const val PREFS = "custom"
     private var prefs: SharedPreferences? = null
@@ -61,18 +64,66 @@ object Custom {
     fun setUnit(u: Unit) = p()?.edit()?.putString("unit", u.name)?.apply()
 
     // ---- probes ----
-    fun probeName(key: String, n: Int): String = p()?.getString("name_${key}_$n", null)?.takeIf { it.isNotBlank() } ?: "P$n"
-    fun setProbeName(key: String, n: Int, v: String) = p()?.edit()?.putString("name_${key}_$n", v.trim())?.apply()
+    // INKBIRD probes are identified by slot number. TempPro probes also by their
+    // thermometer ("scope", its Bluetooth address), so several thermometers can each
+    // have their own names, icons and alarms.
 
-    fun probeIcon(key: String, n: Int): String = p()?.getString("icon_${key}_$n", null) ?: ""
-    fun setProbeIcon(key: String, n: Int, v: String) = p()?.edit()?.putString("icon_${key}_$n", v)?.apply()
+    private fun probeKey(what: String, key: String, scope: String, n: Int) =
+        if (scope.isEmpty()) "${what}_${key}_$n" else "${what}_${key}_${scope}_$n"
 
-    /** "🥩 Brisket", or just "P1" with no icon. */
-    fun probeLabel(key: String, n: Int): String {
-        val icon = probeIcon(key, n)
-        val name = probeName(key, n)
+    private fun get(what: String, key: String, scope: String, n: Int): String? {
+        val v = p()?.getString(probeKey(what, key, scope, n), null)
+        // Before thermometers had their own settings, TempPro names applied to all of them.
+        return v ?: if (scope.isNotEmpty()) p()?.getString(probeKey(what, key, "", n), null) else null
+    }
+
+    fun probeName(key: String, scope: String, n: Int): String = get("name", key, scope, n)?.takeIf { it.isNotBlank() } ?: "P$n"
+    fun hasProbeName(key: String, scope: String, n: Int): Boolean = !get("name", key, scope, n).isNullOrBlank()
+    fun setProbeName(key: String, scope: String, n: Int, v: String) =
+        p()?.edit()?.putString(probeKey("name", key, scope, n), v.trim())?.apply()
+
+    fun probeIcon(key: String, scope: String, n: Int): String = get("icon", key, scope, n) ?: ""
+    fun setProbeIcon(key: String, scope: String, n: Int, v: String) =
+        p()?.edit()?.putString(probeKey("icon", key, scope, n), v)?.apply()
+
+    /**
+     * "🥩 Brisket", or "P1". With [prefix] (several thermometers in one column) a probe
+     * without its own name shows as "TP938 P1".
+     */
+    fun probeLabel(key: String, scope: String, n: Int, prefix: String? = null): String {
+        val icon = probeIcon(key, scope, n)
+        val name = if (prefix != null && !hasProbeName(key, scope, n)) "$prefix P$n" else probeName(key, scope, n)
         return if (icon.isEmpty()) name else "$icon $name"
     }
+
+    // ---- alarms (TempPro probes), stored in °C as "low|high" ----
+    fun alarm(scope: String, n: Int): Alarm? {
+        val v = p()?.getString("alarm_${scope}_$n", null) ?: return null
+        val parts = v.split("|")
+        val high = parts.getOrNull(1)?.toDoubleOrNull() ?: return null
+        return Alarm(parts.getOrNull(0)?.toDoubleOrNull(), high)
+    }
+
+    fun setAlarm(scope: String, n: Int, a: Alarm?) {
+        val e = p()?.edit() ?: return
+        if (a == null) e.remove("alarm_${scope}_$n") else e.putString("alarm_${scope}_$n", "${a.lowC ?: ""}|${a.highC}")
+        e.apply()
+    }
+
+    // ---- ThermoPro thermometers the widget has read ----
+    fun rememberDevice(address: String, name: String?, probeSlots: Int) {
+        val e = p()?.edit() ?: return
+        if (!name.isNullOrBlank()) e.putString("devname_$address", name)
+        if (probeSlots > (p()?.getInt("slots_$address", 0) ?: 0)) e.putInt("slots_$address", probeSlots)
+        e.apply()
+    }
+
+    fun deviceModel(address: String): String = p()?.getString("devname_$address", null) ?: "ThermoPro"
+    fun probeSlots(address: String): Int = (p()?.getInt("slots_$address", 0) ?: 0).takeIf { it > 0 } ?: 4
+
+    fun nickname(address: String): String =
+        p()?.getString("nick_$address", null)?.takeIf { it.isNotBlank() } ?: deviceModel(address)
+    fun setNickname(address: String, v: String) = p()?.edit()?.putString("nick_$address", v.trim())?.apply()
 
     const val PROBES_PER_COLUMN = 4
 }

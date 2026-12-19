@@ -11,11 +11,18 @@ import java.util.UUID
 
 /** One probe's latest reading. */
 data class ProbeReading(
-    val number: Int,              // 1-based probe number
+    val number: Int,              // 1-based probe number on its thermometer
     val tipC: Double? = null,
     val ambientC: Double? = null,
     val present: Boolean = false,
+    val source: String = "",      // which thermometer (Bluetooth address); blank for the INKBIRD hub
 )
+
+/** A probe's alarm: a target (high only) or a range (low and high). °C. */
+data class Alarm(val lowC: Double?, val highC: Double) {
+    /** Whether this temperature has set the alarm off. */
+    fun reached(c: Double): Boolean = c >= highC || (lowC != null && c <= lowC)
+}
 
 // ---------------------------------------------------------------------------
 // INKBIRD ING14 (INT-14-BW family) hub: service 0xFF00, 4 probe slots
@@ -154,6 +161,36 @@ object Tp920Protocol {
             o += 2
         }
         return out
+    }
+
+    /** An alarm setting for one probe, as the thermometer reports it; alarm null = no alarm. */
+    data class AlarmReport(val probeNumber: Int?, val probeIndex: Int?, val alarm: Alarm?)
+
+    private fun alarm(type: Int, hiHi: Byte, hiLo: Byte, loHi: Byte, loLo: Byte): Alarm? {
+        if (type == 0) return null
+        val high = temp(hiHi, hiLo) ?: return null
+        val low = if (type >= 128) temp(loHi, loLo) else null
+        return Alarm(low, high)
+    }
+
+    /**
+     * Alarm settings, when the thermometer reports them:
+     *  - 0x23 / 0x24: [code][len][probe number][type][high 2][low 2] for one probe.
+     *    Type 0 = no alarm, below 128 = target only, 128 and up = low to high range.
+     *  - 0x32: the same type/high/low for the first two probes, sent by the thermometer
+     *    when its own buttons change a setting.
+     */
+    fun parseAlarms(d: ByteArray): List<AlarmReport>? {
+        if (d.size < 2) return null
+        fun u(i: Int) = d[i].toInt() and 0xFF
+        return when (u(0)) {
+            0x23, 0x24 -> if (d.size >= 8) listOf(AlarmReport(u(2), null, alarm(u(3), d[4], d[5], d[6], d[7]))) else null
+            0x32 -> if (d.size >= 12) listOf(
+                AlarmReport(null, 0, alarm(u(2), d[3], d[4], d[5], d[6])),
+                AlarmReport(null, 1, alarm(u(7), d[8], d[9], d[10], d[11])),
+            ) else null
+            else -> null
+        }
     }
 }
 

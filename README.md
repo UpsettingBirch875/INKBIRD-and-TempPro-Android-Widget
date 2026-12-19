@@ -27,7 +27,14 @@ Home screen's widget list. Tapping a thermometer on the widget opens its app.
 
 The **Probe Debug** app icon opens a screen with the same probe temps, a **Debug** button (connections
 seen, what was joined, messages received and the last raw data) and a settings gear. Settings: the
-temperature unit, each column's name and colour, and each probe's name and icon.
+temperature unit, each column's name and colour, and each probe's name and icon. Each TempPro
+thermometer the widget has read gets its own section: a nickname, and a name, icon and alarm per probe.
+
+TempPro alarms: the TempPro app keeps alarm settings itself and sends them to the thermometer; the
+thermometer doesn't report them back on its own. The widget picks up any alarm setting the thermometer
+does report (ThermoPro TP920 family: 0x23/0x24/0x32 messages), and you can also enter an alarm in
+Settings. The widget shows it next to the probe and turns the temp red once it's reached. This is
+display only; it never changes the alarm in the TempPro app.
 
 Build: `./gradlew :app:assembleDebug` (needs the Android SDK; set `sdk.dir` in `local.properties`).
 Tests for the data formats: `./gradlew :app:testDebugUnitTest`.

@@ -80,4 +80,35 @@ class ProtocolsTest {
         // anything else isn't a temperature update
         assertNull(Tp920Protocol.parseTemps(bytes("0103010a00")))
     }
+
+    @Test
+    fun tp920Alarms() {
+        // 0x23/0x24: probe 1, target only (type 10), 93.3°C
+        val one = Tp920Protocol.parseAlarms(bytes("2406" + "01" + "0a" + "0933" + "0000" + "aa"))!!.single()
+        assertEquals(1, one.probeNumber)
+        assertEquals(93.3, one.alarm!!.highC, 0.001)
+        assertNull(one.alarm!!.lowC)
+        // range (type 130): high 121.1, low 107.2
+        val range = Tp920Protocol.parseAlarms(bytes("2306" + "02" + "82" + "1211" + "1072" + "aa"))!!.single()
+        assertEquals(2, range.probeNumber)
+        assertEquals(107.2, range.alarm!!.lowC!!, 0.001)
+        assertEquals(121.1, range.alarm!!.highC, 0.001)
+        // type 0: alarm off
+        assertNull(Tp920Protocol.parseAlarms(bytes("2406" + "01" + "00" + "ffff" + "ffff" + "aa"))!!.single().alarm)
+        // 0x32: first two probes
+        val two = Tp920Protocol.parseAlarms(bytes("320a" + "0a" + "0933" + "0000" + "00" + "ffff" + "ffff" + "aa"))!!
+        assertEquals(0, two[0].probeIndex)
+        assertEquals(93.3, two[0].alarm!!.highC, 0.001)
+        assertNull(two[1].alarm)
+        // a temperature update isn't an alarm setting
+        assertNull(Tp920Protocol.parseAlarms(bytes("300b" + "640c00" + "0635" + "ffff" + "aa")))
+    }
+
+    @Test
+    fun alarmReached() {
+        assertTrue(Alarm(null, 93.0).reached(93.0))
+        assertTrue(!Alarm(null, 93.0).reached(92.9))
+        assertTrue(Alarm(100.0, 120.0).reached(99.0))
+        assertTrue(!Alarm(100.0, 120.0).reached(110.0))
+    }
 }

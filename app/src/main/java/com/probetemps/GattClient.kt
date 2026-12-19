@@ -42,6 +42,8 @@ abstract class GattClient(
     @Volatile var state = "joining"
     @Volatile var messages = 0
     @Volatile var lastData = ""
+    /** Count and last copy of each kind of message (by its first byte), for the Debug screen. */
+    val kinds = linkedMapOf<String, Pair<Int, String>>()
     protected abstract fun onReady(g: BluetoothGatt)
     protected abstract fun onValue(uuid: UUID, value: ByteArray)
 
@@ -138,6 +140,8 @@ abstract class GattClient(
             if (copy.isNotEmpty()) {
                 messages++
                 lastData = copy.joinToString(" ") { "%02x".format(it) }
+                val kind = "%02x".format(copy[0])
+                if (kind in kinds || kinds.size < 16) kinds[kind] = ((kinds[kind]?.first ?: 0) + 1) to lastData
                 onValue(uuid, copy)
             }
             if (readDone) { busy = false; next() }

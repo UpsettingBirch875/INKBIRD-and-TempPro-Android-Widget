@@ -70,6 +70,8 @@ class ThermoProClient(
     context: Context,
     device: BluetoothDevice,
     private val onUpdate: (List<ProbeReading>) -> Unit,
+    /** An alarm setting the thermometer reported for one of its probes (null = alarm off). */
+    private val onAlarm: (probeNumber: Int, alarm: Alarm?) -> Unit,
     onDisconnected: (GattClient) -> Unit,
     onWrongDevice: (GattClient) -> Unit,
 ) : GattClient(context, device, onDisconnected, onWrongDevice) {
@@ -79,6 +81,9 @@ class ThermoProClient(
     private var family = Family.TEMPSPIKE
     private val probes = MutableList(MAX) { ProbeReading(it + 1) }
     private val seen = BooleanArray(MAX)
+    /** How many probe slots this thermometer has, as far as its messages show. */
+    var slotCount = 0
+        private set
 
     override fun matches(g: BluetoothGatt): Boolean = when {
         g.getService(TempSpikeProtocol.SERVICE) != null -> { family = Family.TEMPSPIKE; tag = "TempSpike family"; true }
@@ -111,7 +116,17 @@ class ThermoProClient(
     }
 
     private fun tp920(value: ByteArray) {
+        Tp920Protocol.parseAlarms(value)?.let { reports ->
+            val inUse = seen.indices.filter { seen[it] }
+            reports.forEach { r ->
+                // 0x32 counts probes in use (first, second); 0x23/0x24 name the probe slot.
+                val n = r.probeNumber ?: inUse.getOrNull(r.probeIndex ?: -1)?.plus(1) ?: ((r.probeIndex ?: 0) + 1)
+                if (n in 1..MAX) onAlarm(n, r.alarm)
+            }
+            return
+        }
         val slots = Tp920Protocol.parseTemps(value) ?: return
+        slotCount = maxOf(slotCount, slots.size.coerceAtMost(MAX))
         slots.forEachIndexed { i, c ->
             if (i >= MAX) return@forEachIndexed
             if (c != null) seen[i] = true
@@ -123,6 +138,7 @@ class ThermoProClient(
     private fun tempSpike(value: ByteArray) {
         when (val m = TempSpikeProtocol.parse(value)) {
             is TempSpikeProtocol.Message.Reading -> if (m.index in 0 until MAX) {
+                slotCount = maxOf(slotCount, m.index + 1)
                 val present = m.tipC != null
                 if (present) seen[m.index] = true
                 probes[m.index] = ProbeReading(m.index + 1, m.tipC, m.ambientC, present)
@@ -142,10 +158,10 @@ class ThermoProClient(
         }
     }
 
-    private fun publish() = onUpdate(probes.filterIndexed { i, _ -> seen[i] })
+    private fun publish() = onUpdate(probes.filterIndexed { i, _ -> seen[i] }.map { it.copy(source = device.address) })
 
     companion object {
-        private const val MAX = 6
+        const val MAX = 6
 
         /** Names ThermoPro thermometers use. Only a guide: the Bluetooth service decides. */
         fun isNameMatch(name: String?) = name != null &&

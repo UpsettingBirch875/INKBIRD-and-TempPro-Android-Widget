@@ -131,9 +131,18 @@ class ProbeService : Service() {
     private fun join(key: String, device: BluetoothDevice, known: Boolean) {
         val address = device.address
         Log.i(GattClient.TAG, "joining $key $address known=$known")
+        val name = runCatching { device.name }.getOrNull()
         val onUpdate = { list: List<ProbeReading> ->
             ProbeStore.rememberAddress(this, key, address)
+            if (key == ProbeStore.TEMPPRO) {
+                val slots = (joined[address]?.client as? ThermoProClient)?.slotCount ?: 0
+                Custom.rememberDevice(address, name, maxOf(slots, list.maxOfOrNull { it.number } ?: 0))
+            }
             publish(key, address, list)
+        }
+        val onAlarm = { n: Int, alarm: Alarm? ->
+            Custom.setAlarm(address, n, alarm)
+            ProbeStore.update(this, key) { it } // redraw with the new alarm
         }
         val onGone = { c: GattClient -> left(address, c) }
         val onWrong = { c: GattClient ->
@@ -143,7 +152,7 @@ class ProbeService : Service() {
         }
         val client = when (key) {
             ProbeStore.INKBIRD -> Ing14Client(this, device, onUpdate, onGone, onWrong)
-            else -> ThermoProClient(this, device, onUpdate, onGone, onWrong)
+            else -> ThermoProClient(this, device, onUpdate, onAlarm, onGone, onWrong)
         }
         joined[address] = Joined(key, client)
         client.connect()
@@ -159,12 +168,12 @@ class ProbeService : Service() {
         }
     }
 
-    /** One ThermoPro keeps its own probe numbers; several are numbered on from each other. */
-    private fun mergedTempPro(): List<ProbeReading> {
-        val lists = tempProProbes.values.filter { it.isNotEmpty() }
-        if (lists.size <= 1) return lists.firstOrNull() ?: emptyList()
-        return lists.flatten().mapIndexed { i, p -> p.copy(number = i + 1) }
-    }
+    /**
+     * Every ThermoPro's probes, in a fixed order (by thermometer, then probe). Each probe
+     * keeps its own thermometer and number, so its name, icon and alarm follow it.
+     */
+    private fun mergedTempPro(): List<ProbeReading> =
+        tempProProbes.toSortedMap().values.flatten()
 
     private fun left(address: String, c: GattClient) {
         c.close()
@@ -214,6 +223,10 @@ class ProbeService : Service() {
                 sb.append("  ${c.state}, ${c.tag} ($address)\n")
                 sb.append("  messages received: ${c.messages}\n")
                 if (c.lastData.isNotEmpty()) sb.append("  last: ${c.lastData}\n")
+                if (c.kinds.size > 1) {
+                    sb.append("  by kind:\n")
+                    c.kinds.forEach { (k, v) -> sb.append("   $k ×${v.first}: ${v.second}\n") }
+                }
             }
         }
         ProbeStore.setStatusText(this, sb.toString())

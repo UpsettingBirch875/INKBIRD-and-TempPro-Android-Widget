@@ -38,6 +38,7 @@ class ProbeWidget : AppWidgetProvider() {
         private val TS_ROWS = intArrayOf(R.id.ts_row1, R.id.ts_row2, R.id.ts_row3, R.id.ts_row4)
         private val TS_LABELS = intArrayOf(R.id.ts_label1, R.id.ts_label2, R.id.ts_label3, R.id.ts_label4)
         private val TS_TEMPS = intArrayOf(R.id.ts_temp1, R.id.ts_temp2, R.id.ts_temp3, R.id.ts_temp4)
+        private val TS_ALARMS = intArrayOf(R.id.ts_alarm1, R.id.ts_alarm2, R.id.ts_alarm3, R.id.ts_alarm4)
 
         fun updateAll(ctx: Context) {
             val mgr = AppWidgetManager.getInstance(ctx)
@@ -57,16 +58,13 @@ class ProbeWidget : AppWidgetProvider() {
                 if (newest > 0) "Updated ${DateFormat.getTimeFormat(ctx).format(Date(newest))}" else ""
             )
 
-            // INKBIRD: all 4 hub slots, always in place. An empty slot shows a dash.
             column(
                 v, ProbeStore.INKBIRD, devices.getValue(ProbeStore.INKBIRD), R.id.ib_title, R.id.ib_dot, R.id.ib_msg,
-                IB_ROWS, IB_LABELS, IB_TEMPS, slots = (1..4).toList(),
+                IB_ROWS, IB_LABELS, IB_TEMPS, null,
             )
-            // TempPro: only the probes its thermometers have reported.
-            val ts = devices.getValue(ProbeStore.TEMPPRO)
             column(
-                v, ProbeStore.TEMPPRO, ts, R.id.ts_title, R.id.ts_dot, R.id.ts_msg,
-                TS_ROWS, TS_LABELS, TS_TEMPS, slots = ts.probes.filter { it.present }.map { it.number }.take(4),
+                v, ProbeStore.TEMPPRO, devices.getValue(ProbeStore.TEMPPRO), R.id.ts_title, R.id.ts_dot, R.id.ts_msg,
+                TS_ROWS, TS_LABELS, TS_TEMPS, TS_ALARMS,
             )
 
             click(ctx, v, R.id.area_inkbird, ProbeStore.INKBIRD, 2)
@@ -76,31 +74,40 @@ class ProbeWidget : AppWidgetProvider() {
 
         private fun column(
             v: RemoteViews, key: String, d: ProbeStore.Device, title: Int, dot: Int, msg: Int,
-            rows: IntArray, labels: IntArray, temps: IntArray, slots: List<Int>,
+            rows: IntArray, labels: IntArray, temps: IntArray, alarms: IntArray?,
         ) {
             val color = Custom.color(key)
             v.setTextViewText(title, Custom.title(key))
             v.setTextColor(title, color)
             val live = d.status == ProbeStore.Status.LIVE
             v.setTextColor(dot, if (live) LIVE_DOT else DIM)
+            val shown = Rows.of(key, d)
             val message = when {
                 !live -> "Tap to open ${d.appName}"
-                slots.isEmpty() -> "Waiting for a probe"
+                shown.isEmpty() -> "Waiting for a probe"
                 else -> null
             }
             v.setViewVisibility(msg, if (message != null) View.VISIBLE else View.GONE)
             v.setTextViewText(msg, message ?: "")
             for (i in rows.indices) {
-                val n = slots.getOrNull(i)
+                val r = shown.getOrNull(i)
                 if (message != null) { v.setViewVisibility(rows[i], View.GONE); continue }
                 // Unused rows keep their space so both columns' rows line up.
-                if (n == null) { v.setViewVisibility(rows[i], View.INVISIBLE); continue }
+                if (r == null) { v.setViewVisibility(rows[i], View.INVISIBLE); continue }
                 v.setViewVisibility(rows[i], View.VISIBLE)
-                val p = d.probes.firstOrNull { it.number == n }
-                val hasTemp = p != null && p.present && p.tipC != null
-                v.setTextViewText(labels[i], Custom.probeLabel(key, n))
-                v.setTextViewText(temps[i], if (hasTemp) temp(p!!.tipC!!) else "—")
-                v.setTextColor(temps[i], if (hasTemp) color else DIM)
+                v.setTextViewText(labels[i], r.label)
+                v.setTextViewText(temps[i], r.tipC?.let { temp(it) } ?: "—")
+                v.setTextColor(temps[i], when {
+                    r.tipC == null -> DIM
+                    r.alarmHit -> Rows.ALARM_HIT_COLOR
+                    else -> color
+                })
+                if (alarms != null) {
+                    val text = r.alarmText
+                    v.setViewVisibility(alarms[i], if (text != null) View.VISIBLE else View.GONE)
+                    v.setTextViewText(alarms[i], text ?: "")
+                    v.setTextColor(alarms[i], if (r.alarmHit) Rows.ALARM_HIT_COLOR else Rows.ALARM_COLOR)
+                }
             }
         }
 

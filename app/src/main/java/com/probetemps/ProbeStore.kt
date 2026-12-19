@@ -83,6 +83,21 @@ object ProbeStore {
             .apply()
     }
 
+    /** Thermometers of this brand the widget has read before, in a fixed order. */
+    fun knownAddresses(ctx: Context, key: String): List<String> =
+        addressMap(ctx).filterValues { it == key }.keys.sorted()
+
+    /** Stop treating this address as a thermometer (Settings, "Remove"). */
+    fun forgetAddress(ctx: Context, address: String) {
+        val current = addressMap(ctx)
+        val key = current[address] ?: return
+        val updated = current - address
+        addresses = updated
+        ctx.getSharedPreferences(PREFS, 0).edit()
+            .putStringSet("addrs_$key", updated.filterValues { it == key }.keys)
+            .apply()
+    }
+
     // ---- what the reader sees, shown behind the Probe Temps icon ----
     @Volatile private var statusText: String? = null
 
@@ -107,6 +122,7 @@ object ProbeStore {
                         p.tipC?.let { put("tip", it) }
                         p.ambientC?.let { put("amb", it) }
                         put("present", p.present)
+                        if (p.source.isNotEmpty()) put("src", p.source)
                     })
                 }
                 root.put(k, JSONObject().apply {
@@ -135,6 +151,7 @@ object ProbeStore {
                         tipC = if (p.has("tip")) p.getDouble("tip") else null,
                         ambientC = if (p.has("amb")) p.getDouble("amb") else null,
                         present = p.optBoolean("present"),
+                        source = p.optString("src", ""),
                     )
                 }
                 val status = runCatching { Status.valueOf(o.optString("status")) }.getOrDefault(Status.OFF)

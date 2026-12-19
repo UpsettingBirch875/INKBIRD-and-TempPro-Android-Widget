@@ -270,6 +270,16 @@
                     android:textSize="12sp" />
 
                 <TextView
+                    android:id="@+id/ts_alarm1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:maxLines="1"
+                    android:textColor="#FFFFD166"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/ts_temp1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -300,6 +310,16 @@
                     android:text="P2"
                     android:textColor="#FF7D8594"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/ts_alarm2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:maxLines="1"
+                    android:textColor="#FFFFD166"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/ts_temp2"
@@ -334,6 +354,16 @@
                     android:textSize="12sp" />
 
                 <TextView
+                    android:id="@+id/ts_alarm3"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:maxLines="1"
+                    android:textColor="#FFFFD166"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/ts_temp3"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -364,6 +394,16 @@
                     android:text="P4"
                     android:textColor="#FF7D8594"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/ts_alarm4"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:maxLines="1"
+                    android:textColor="#FFFFD166"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/ts_temp4"
