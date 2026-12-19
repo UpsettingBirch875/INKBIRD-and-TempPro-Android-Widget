@@ -6,18 +6,17 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.format.DateFormat
-import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
+import android.view.View
 import android.widget.RemoteViews
 import java.util.Date
 
 /**
- * The Home screen widget: both thermometers, one line per probe.
+ * The Home screen widget: INKBIRD's 4 probes on the left, the TempSpike's on the
+ * right in orange. Probe (food) temps only; the grill readings are left out.
  * Tapping a thermometer's section opens its own app (Temp Pro or INKBIRD); the
  * widget then reads along on the connection that app opens.
  */
@@ -29,8 +28,18 @@ class ProbeWidget : AppWidgetProvider() {
     }
 
     companion object {
-        private const val MUTED = 0xFF9AA3B2.toInt()
-        private const val ACCENT = 0xFFFF8A3D.toInt()
+        private const val MUTED = 0xFF7D8594.toInt()
+        private const val DIM = 0xFF4A5060.toInt()
+        private const val LIVE_DOT = 0xFF3DDC84.toInt()
+        private const val WHITE = 0xFFF2F4F7.toInt()
+        private const val ORANGE = 0xFFFF8A3D.toInt()
+
+        private val IB_ROWS = intArrayOf(R.id.ib_row1, R.id.ib_row2, R.id.ib_row3, R.id.ib_row4)
+        private val IB_LABELS = intArrayOf(R.id.ib_label1, R.id.ib_label2, R.id.ib_label3, R.id.ib_label4)
+        private val IB_TEMPS = intArrayOf(R.id.ib_temp1, R.id.ib_temp2, R.id.ib_temp3, R.id.ib_temp4)
+        private val TS_ROWS = intArrayOf(R.id.ts_row1, R.id.ts_row2, R.id.ts_row3, R.id.ts_row4)
+        private val TS_LABELS = intArrayOf(R.id.ts_label1, R.id.ts_label2, R.id.ts_label3, R.id.ts_label4)
+        private val TS_TEMPS = intArrayOf(R.id.ts_temp1, R.id.ts_temp2, R.id.ts_temp3, R.id.ts_temp4)
 
         fun updateAll(ctx: Context) {
             val mgr = AppWidgetManager.getInstance(ctx)
@@ -43,50 +52,71 @@ class ProbeWidget : AppWidgetProvider() {
         private fun build(ctx: Context): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_probes)
             val devices = ProbeStore.all().toMap()
-            val live = devices.values.filter { it.status == ProbeStore.Status.LIVE }
+            val newest = devices.values.filter { it.status == ProbeStore.Status.LIVE }.maxOfOrNull { it.updatedAt } ?: 0
             v.setTextViewText(
                 R.id.updated,
-                live.maxOfOrNull { it.updatedAt }?.takeIf { it > 0 }
-                    ?.let { DateFormat.getTimeFormat(ctx).format(Date(it)) } ?: ""
+                if (newest > 0) "Updated ${DateFormat.getTimeFormat(ctx).format(Date(newest))}" else ""
             )
 
-            fun section(key: String, title: Int, status: Int, probes: Int, area: Int, req: Int) {
-                val d = devices.getValue(key)
-                v.setTextViewText(title, d.title)
-                v.setTextViewText(status, if (d.status == ProbeStore.Status.LIVE) "Live" else "")
-                v.setTextViewText(probes, probeText(d))
-                v.setOnClickPendingIntent(area, PendingIntent.getActivity(
-                    ctx, req,
-                    Intent(ctx, LaunchActivity::class.java).putExtra(LaunchActivity.EXTRA_KEY, key),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                ))
-            }
-            section(ProbeStore.TEMPSPIKE, R.id.title1, R.id.status1, R.id.probes1, R.id.area1, 1)
-            section(ProbeStore.INKBIRD, R.id.title2, R.id.status2, R.id.probes2, R.id.area2, 2)
+            // INKBIRD: all 4 hub slots, always in place. An empty slot shows a dash.
+            column(
+                v, devices.getValue(ProbeStore.INKBIRD), R.id.ib_dot, R.id.ib_msg, IB_ROWS, IB_LABELS, IB_TEMPS,
+                WHITE, slots = (1..4).toList(),
+            )
+            // TempSpike: only the probes it has reported.
+            val ts = devices.getValue(ProbeStore.TEMPSPIKE)
+            column(
+                v, ts, R.id.ts_dot, R.id.ts_msg, TS_ROWS, TS_LABELS, TS_TEMPS,
+                ORANGE, slots = ts.probes.filter { it.present }.map { it.number }.take(4),
+            )
+
+            click(ctx, v, R.id.area_inkbird, ProbeStore.INKBIRD, 2)
+            click(ctx, v, R.id.area_tempspike, ProbeStore.TEMPSPIKE, 1)
             return v
         }
 
-        private fun probeText(d: ProbeStore.Device): CharSequence {
-            val sb = SpannableStringBuilder()
-            val shown = d.probes.filter { it.present }
-            if (d.status != ProbeStore.Status.LIVE || shown.isEmpty()) {
-                val msg = if (d.status == ProbeStore.Status.LIVE) "No probes in use" else "Tap to open ${d.appName}"
-                sb.append(msg, ForegroundColorSpan(MUTED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                return sb
+        private fun column(
+            v: RemoteViews, d: ProbeStore.Device, dot: Int, msg: Int,
+            rows: IntArray, labels: IntArray, temps: IntArray, color: Int, slots: List<Int>,
+        ) {
+            val live = d.status == ProbeStore.Status.LIVE
+            v.setTextColor(dot, if (live) LIVE_DOT else DIM)
+            val message = when {
+                !live -> "Tap to open ${d.appName}"
+                slots.isEmpty() -> "Waiting for a probe"
+                else -> null
             }
-            shown.forEachIndexed { i, p ->
-                if (i > 0) sb.append("\n")
-                sb.append("P${p.number}  ", ForegroundColorSpan(MUTED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val start = sb.length
-                sb.append(ProbeStore.format(p.tipC))
-                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(RelativeSizeSpan(1.35f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (p.ambientC != null) {
-                    sb.append("   ")
-                    sb.append("grill ${ProbeStore.format(p.ambientC)}", ForegroundColorSpan(ACCENT), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
+            v.setViewVisibility(msg, if (message != null) View.VISIBLE else View.GONE)
+            v.setTextViewText(msg, message ?: "")
+            for (i in rows.indices) {
+                val n = slots.getOrNull(i)
+                if (message != null) { v.setViewVisibility(rows[i], View.GONE); continue }
+                // Unused rows keep their space so both columns' rows line up.
+                if (n == null) { v.setViewVisibility(rows[i], View.INVISIBLE); continue }
+                v.setViewVisibility(rows[i], View.VISIBLE)
+                val p = d.probes.firstOrNull { it.number == n }
+                val hasTemp = p != null && p.present && p.tipC != null
+                v.setTextViewText(labels[i], "P$n")
+                v.setTextViewText(temps[i], if (hasTemp) temp(p!!.tipC!!) else "—")
+                v.setTextColor(temps[i], if (hasTemp) color else DIM)
             }
+        }
+
+        /** "165°F" with the unit set smaller. */
+        private fun temp(c: Double): CharSequence {
+            val s = ProbeStore.format(c)
+            val sb = SpannableStringBuilder(s)
+            val unit = s.indexOf('°')
+            if (unit >= 0) sb.setSpan(RelativeSizeSpan(0.55f), unit, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             return sb
+        }
+
+        private fun click(ctx: Context, v: RemoteViews, area: Int, key: String, req: Int) {
+            v.setOnClickPendingIntent(area, PendingIntent.getActivity(
+                ctx, req,
+                Intent(ctx, LaunchActivity::class.java).putExtra(LaunchActivity.EXTRA_KEY, key),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            ))
         }
     }
 }

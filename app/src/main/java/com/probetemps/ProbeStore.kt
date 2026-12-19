@@ -55,6 +55,39 @@ object ProbeStore {
         return "${v.roundToInt()}°${if (f) "F" else "C"}"
     }
 
+    // ---- each thermometer's Bluetooth address, remembered once it has sent readings ----
+    @Volatile private var addresses: Map<String, String>? = null
+
+    private fun addressMap(ctx: Context): Map<String, String> = addresses ?: run {
+        val p = ctx.getSharedPreferences(PREFS, 0)
+        devices.keys.mapNotNull { k -> p.getString("addr_$k", null)?.let { it to k } }.toMap().also { addresses = it }
+    }
+
+    private var appContext: Context? = null
+
+    /** Which thermometer had this address last time, if either. */
+    fun keyForAddress(address: String): String? = appContext?.let { addressMap(it)[address] }
+
+    fun rememberAddress(ctx: Context, key: String, address: String) {
+        appContext = ctx.applicationContext
+        val current = addressMap(ctx)
+        if (current[address] == key) return
+        ctx.getSharedPreferences(PREFS, 0).edit().putString("addr_$key", address).apply()
+        addresses = current.filterValues { it != key } + (address to key)
+    }
+
+    // ---- what the reader sees, shown behind the Probe Temps icon ----
+    @Volatile private var statusText: String? = null
+
+    fun setStatusText(ctx: Context, text: String) {
+        statusText = text
+        ctx.getSharedPreferences(PREFS, 0).edit().putString("status_text", text).apply()
+    }
+
+    fun statusText(ctx: Context): String =
+        statusText ?: ctx.getSharedPreferences(PREFS, 0).getString("status_text", null)
+            ?: "The widget hasn't checked Bluetooth yet."
+
     // ---- persistence ----
     private fun save(ctx: Context) {
         val root = JSONObject()
@@ -80,6 +113,7 @@ object ProbeStore {
     }
 
     fun load(ctx: Context) {
+        appContext = ctx.applicationContext
         val s = ctx.getSharedPreferences(PREFS, 0).getString("devices", null) ?: return
         val root = runCatching { JSONObject(s) }.getOrNull() ?: return
         synchronized(this) {

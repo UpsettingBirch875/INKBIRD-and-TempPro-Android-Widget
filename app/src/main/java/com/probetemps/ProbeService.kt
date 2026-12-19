@@ -73,12 +73,18 @@ class ProbeService : Service() {
         }
     }
 
+    /** Connected devices that turned out not to be either thermometer; not checked again this run. */
+    private val notOurs = mutableSetOf<String>()
+
     private fun keyFor(d: BluetoothDevice): String? {
         val name = runCatching { d.name }.getOrNull()
         return when {
             Ing14Protocol.isNameMatch(name) -> ProbeStore.INKBIRD
             TempSpikeProtocol.isNameMatch(name) -> ProbeStore.TEMPSPIKE
-            else -> null
+            // Temp Pro reconnects by address without searching first, so after a phone or
+            // Bluetooth restart Android may not know the thermometer's name. Fall back to
+            // the address it had last time.
+            else -> ProbeStore.keyForAddress(d.address)
         }
     }
 
@@ -86,18 +92,26 @@ class ProbeService : Service() {
         if (!ProbeStore.running) return
         if (!hasPermission()) { shutdown(); return }
         // Every app's open connections on this phone, not just ours.
-        val linked = runCatching { bt.getConnectedDevices(BluetoothProfile.GATT) }.getOrDefault(emptyList())
-            .mapNotNull { d -> keyFor(d)?.let { it to d } }
-            .toMap()
+        val connected = runCatching { bt.getConnectedDevices(BluetoothProfile.GATT) }.getOrDefault(emptyList())
+        val linked = mutableMapOf<String, BluetoothDevice>()
+        for (d in connected) keyFor(d)?.let { linked.putIfAbsent(it, d) }
 
         for ((key, device) in linked) {
-            if (key !in clients) join(key, device)
+            if (key !in clients) join(key, device, byName = true)
+        }
+        // A connection we can't put a name to may still be the TempSpike: join it and
+        // look for the TempSpike's Bluetooth service. Reading only, so it's harmless if not.
+        if (ProbeStore.TEMPSPIKE !in clients) {
+            connected.firstOrNull { keyFor(it) == null && it.address !in notOurs }?.let {
+                join(ProbeStore.TEMPSPIKE, it, byName = false)
+            }
         }
         for ((key, _) in ProbeStore.all()) {
             if (key !in linked && key !in clients && ProbeStore.get(key).status != ProbeStore.Status.WAITING) {
                 ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
             }
         }
+        writeStatus(connected)
 
         // Nothing to mirror for a while (cook over, apps closed): stop and clear the notification.
         val now = System.currentTimeMillis()
@@ -105,17 +119,23 @@ class ProbeService : Service() {
         else if (now - idleSince > IDLE_STOP_MS) shutdown()
     }
 
-    private fun join(key: String, device: BluetoothDevice) {
-        Log.i(GattClient.TAG, "joining $key ${device.address}")
+    private fun join(key: String, device: BluetoothDevice, byName: Boolean) {
+        Log.i(GattClient.TAG, "joining $key ${device.address} byName=$byName")
         val onUpdate = { list: List<ProbeReading> ->
+            ProbeStore.rememberAddress(this, key, device.address)
             ProbeStore.update(this, key) {
                 it.copy(status = ProbeStore.Status.LIVE, probes = list, updatedAt = System.currentTimeMillis())
             }
         }
         val onGone = { c: GattClient -> left(key, c) }
+        val onWrong = { c: GattClient ->
+            c.close()
+            if (clients[key] === c) clients.remove(key)
+            if (!byName) notOurs += device.address
+        }
         clients[key] = when (key) {
-            ProbeStore.INKBIRD -> Ing14Client(this, device, onUpdate, onGone)
-            else -> TempSpikeClient(this, device, onUpdate, onGone)
+            ProbeStore.INKBIRD -> Ing14Client(this, device, onUpdate, onGone, onWrong)
+            else -> TempSpikeClient(this, device, onUpdate, onGone, onWrong)
         }.also { it.connect() }
     }
 
@@ -123,6 +143,29 @@ class ProbeService : Service() {
         c.close()
         if (clients[key] === c) clients.remove(key)
         if (ProbeStore.running) ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
+    }
+
+    /** What the widget can see, for the status screen behind the Probe Temps icon. */
+    private fun writeStatus(connected: List<BluetoothDevice>) {
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date())
+        val sb = StringBuilder("Checked at $time\n\nBluetooth connections on this phone:\n")
+        if (connected.isEmpty()) sb.append("  none\n")
+        connected.forEach { d ->
+            val name = runCatching { d.name }.getOrNull() ?: "(no name)"
+            sb.append("  $name  ${d.address}\n")
+        }
+        for ((key, dev) in ProbeStore.all()) {
+            sb.append("\n${dev.title}:\n")
+            val c = clients[key]
+            if (c == null) {
+                sb.append("  not joined\n")
+            } else {
+                sb.append("  ${c.state} (${c.device.address})\n")
+                sb.append("  messages received: ${c.messages}\n")
+                if (c.lastData.isNotEmpty()) sb.append("  last: ${c.lastData}\n")
+            }
+        }
+        ProbeStore.setStatusText(this, sb.toString())
     }
 
     /** Step out of every connection; [check] rejoins the ones an official app still holds. */

@@ -2,15 +2,17 @@ package com.probetemps
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.DialogInterface
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 
 /**
- * Invisible step behind a widget tap (and the one-time setup icon). It asks for the
- * Bluetooth permission the first time, starts the widget's background reader, then
- * opens the thermometer's own app. It has no screen of its own.
+ * Invisible step behind a widget tap. It asks for the Bluetooth permission the
+ * first time, starts the widget's background reader, then opens the thermometer's
+ * own app. Opened from the Probe Temps icon, it shows a short status readout instead.
  */
 class LaunchActivity : Activity() {
 
@@ -41,8 +43,9 @@ class LaunchActivity : Activity() {
 
         val k = key
         if (k == null) {
-            // Opened from the setup icon: nothing to open, just point to the widget.
-            Toast.makeText(this, "Ready. Add the Probe Temps widget to your Home screen.", Toast.LENGTH_LONG).show()
+            // Opened from the Probe Temps icon: show what the widget can see.
+            showStatus()
+            return
         } else {
             val d = ProbeStore.get(k)
             val open = packageManager.getLaunchIntentForPackage(d.appPackage)
@@ -50,6 +53,25 @@ class LaunchActivity : Activity() {
             else Toast.makeText(this, "${d.appName} isn't installed", Toast.LENGTH_LONG).show()
         }
         finish()
+    }
+
+    /** Plain status readout, for checking setup or sending a screenshot when something's wrong. */
+    private fun showStatus() {
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Probe Temps status")
+            .setMessage(ProbeStore.statusText(this))
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Refresh", null)
+            .setOnDismissListener { finish() }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.setMessage(ProbeStore.statusText(this))
+            }
+        }
+        dialog.show()
+        // The reader checks within a second or two of starting; show that result.
+        window.decorView.postDelayed({ if (dialog.isShowing) dialog.setMessage(ProbeStore.statusText(this)) }, 1500)
     }
 
     companion object {

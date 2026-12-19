@@ -16,9 +16,11 @@ class Ing14Client(
     device: BluetoothDevice,
     private val onUpdate: (List<ProbeReading>) -> Unit,
     onDisconnected: (GattClient) -> Unit,
-) : GattClient(context, device, onDisconnected) {
+    onWrongDevice: (GattClient) -> Unit,
+) : GattClient(context, device, onDisconnected, onWrongDevice) {
 
     override val tag = "ING14"
+    override val service: UUID = Ing14Protocol.SERVICE
     private val P = Ing14Protocol
     private var temps: List<Pair<Double?, Double?>> = emptyList()
     private var connected: List<Boolean>? = null
@@ -55,23 +57,35 @@ class Ing14Client(
 
 /**
  * ThermoPro TempSpike, on the connection the Temp Pro app opened. The thermometer
- * pushes each probe's readings by itself; this only listens and never sends a request,
- * so Temp Pro never sees a reply it didn't ask for.
+ * pushes each probe's readings by itself (Temp Pro asks only once, at connect); this
+ * listens to those pushes and never sends a request, so Temp Pro never sees a reply it
+ * didn't ask for. If the thermometer also lets the value be read, it reads it every
+ * 5 seconds as a backup; a read's answer comes back only to this client.
  */
 class TempSpikeClient(
     context: Context,
     device: BluetoothDevice,
     private val onUpdate: (List<ProbeReading>) -> Unit,
     onDisconnected: (GattClient) -> Unit,
-) : GattClient(context, device, onDisconnected) {
+    onWrongDevice: (GattClient) -> Unit,
+) : GattClient(context, device, onDisconnected, onWrongDevice) {
 
     override val tag = "TempSpike"
+    override val service: UUID = TempSpikeProtocol.SERVICE
     private val P = TempSpikeProtocol
     private val probes = MutableList(P.MAX_PROBES) { ProbeReading(it + 1) }
     private val seen = BooleanArray(P.MAX_PROBES)
 
+    private val poll = object : Runnable {
+        override fun run() {
+            char(P.SERVICE, P.NOTIFY)?.let { read(it) }
+            handler.postDelayed(this, 5_000)
+        }
+    }
+
     override fun onReady(g: BluetoothGatt) {
         char(P.SERVICE, P.NOTIFY)?.let { listen(it) }
+        handler.post(poll)
     }
 
     override fun onValue(uuid: UUID, value: ByteArray) {

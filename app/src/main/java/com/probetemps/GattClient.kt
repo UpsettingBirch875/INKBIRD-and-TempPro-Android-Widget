@@ -25,6 +25,7 @@ abstract class GattClient(
     protected val context: Context,
     val device: BluetoothDevice,
     private val onDisconnected: (GattClient) -> Unit,
+    private val onWrongDevice: (GattClient) -> Unit,
 ) {
     protected val handler = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
@@ -34,6 +35,13 @@ abstract class GattClient(
     private val readTimeout = Runnable { busy = false; next() }
 
     abstract val tag: String
+    /** The service that proves this is the right thermometer. */
+    protected abstract val service: UUID
+
+    // For the status screen.
+    @Volatile var state = "joining"
+    @Volatile var messages = 0
+    @Volatile var lastData = ""
     protected abstract fun onReady(g: BluetoothGatt)
     protected abstract fun onValue(uuid: UUID, value: ByteArray)
 
@@ -89,7 +97,16 @@ abstract class GattClient(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            handler.post { if (!closed) onReady(g) }
+            handler.post {
+                if (closed) return@post
+                if (g.getService(service) == null) {
+                    state = "not a match"
+                    onWrongDevice(this@GattClient)
+                } else {
+                    state = "joined"
+                    onReady(g)
+                }
+            }
         }
 
         // Android 13+
@@ -118,7 +135,11 @@ abstract class GattClient(
         val copy = value.copyOf()
         handler.post {
             if (closed) return@post
-            if (copy.isNotEmpty()) onValue(uuid, copy)
+            if (copy.isNotEmpty()) {
+                messages++
+                lastData = copy.joinToString(" ") { "%02x".format(it) }
+                onValue(uuid, copy)
+            }
             if (readDone) { busy = false; next() }
         }
     }
