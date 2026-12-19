@@ -40,6 +40,7 @@
                     android:textSize="9sp" />
 
                 <TextView
+                    android:id="@+id/ib_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -73,8 +74,12 @@
 
                 <TextView
                     android:id="@+id/ib_label1"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P1"
                     android:textColor="#FF7D8594"
@@ -82,9 +87,8 @@
 
                 <TextView
                     android:id="@+id/ib_temp1"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -102,8 +106,12 @@
 
                 <TextView
                     android:id="@+id/ib_label2"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P2"
                     android:textColor="#FF7D8594"
@@ -111,9 +119,8 @@
 
                 <TextView
                     android:id="@+id/ib_temp2"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -131,8 +138,12 @@
 
                 <TextView
                     android:id="@+id/ib_label3"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P3"
                     android:textColor="#FF7D8594"
@@ -140,9 +151,8 @@
 
                 <TextView
                     android:id="@+id/ib_temp3"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -160,8 +170,12 @@
 
                 <TextView
                     android:id="@+id/ib_label4"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P4"
                     android:textColor="#FF7D8594"
@@ -169,9 +183,8 @@
 
                 <TextView
                     android:id="@+id/ib_temp4"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -211,6 +224,7 @@
                     android:textSize="9sp" />
 
                 <TextView
+                    android:id="@+id/ts_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -218,7 +232,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:letterSpacing="0.08"
                     android:maxLines="1"
-                    android:text="TEMPPRO"
+                    android:text="TempPro"
                     android:textColor="#FFFF8A3D"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -244,8 +258,12 @@
 
                 <TextView
                     android:id="@+id/ts_label1"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P1"
                     android:textColor="#FF7D8594"
@@ -253,9 +271,8 @@
 
                 <TextView
                     android:id="@+id/ts_temp1"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -273,8 +290,12 @@
 
                 <TextView
                     android:id="@+id/ts_label2"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P2"
                     android:textColor="#FF7D8594"
@@ -282,9 +303,8 @@
 
                 <TextView
                     android:id="@+id/ts_temp2"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -302,8 +322,12 @@
 
                 <TextView
                     android:id="@+id/ts_label3"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P3"
                     android:textColor="#FF7D8594"
@@ -311,9 +335,8 @@
 
                 <TextView
                     android:id="@+id/ts_temp3"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"
@@ -331,8 +354,12 @@
 
                 <TextView
                     android:id="@+id/ts_label4"
-                    android:layout_width="28dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="P4"
                     android:textColor="#FF7D8594"
@@ -340,9 +367,8 @@
 
                 <TextView
                     android:id="@+id/ts_temp4"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="--"

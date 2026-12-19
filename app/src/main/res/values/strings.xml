@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Probe Temps</string>
+    <string name="app_name">Probe Debug</string>
     <string name="widget_name">Probe Temps</string>
     <string name="widget_title">Probe temps</string>
     <string name="widget_description">INKBIRD and TempPro probe temps, side by side</string>

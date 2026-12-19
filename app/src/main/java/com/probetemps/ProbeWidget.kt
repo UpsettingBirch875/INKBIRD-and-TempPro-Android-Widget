@@ -31,8 +31,6 @@ class ProbeWidget : AppWidgetProvider() {
         private const val MUTED = 0xFF7D8594.toInt()
         private const val DIM = 0xFF4A5060.toInt()
         private const val LIVE_DOT = 0xFF3DDC84.toInt()
-        private const val WHITE = 0xFFF2F4F7.toInt()
-        private const val ORANGE = 0xFFFF8A3D.toInt()
 
         private val IB_ROWS = intArrayOf(R.id.ib_row1, R.id.ib_row2, R.id.ib_row3, R.id.ib_row4)
         private val IB_LABELS = intArrayOf(R.id.ib_label1, R.id.ib_label2, R.id.ib_label3, R.id.ib_label4)
@@ -50,6 +48,7 @@ class ProbeWidget : AppWidgetProvider() {
         }
 
         private fun build(ctx: Context): RemoteViews {
+            Custom.init(ctx)
             val v = RemoteViews(ctx.packageName, R.layout.widget_probes)
             val devices = ProbeStore.all().toMap()
             val newest = devices.values.filter { it.status == ProbeStore.Status.LIVE }.maxOfOrNull { it.updatedAt } ?: 0
@@ -60,14 +59,14 @@ class ProbeWidget : AppWidgetProvider() {
 
             // INKBIRD: all 4 hub slots, always in place. An empty slot shows a dash.
             column(
-                v, devices.getValue(ProbeStore.INKBIRD), R.id.ib_dot, R.id.ib_msg, IB_ROWS, IB_LABELS, IB_TEMPS,
-                WHITE, slots = (1..4).toList(),
+                v, ProbeStore.INKBIRD, devices.getValue(ProbeStore.INKBIRD), R.id.ib_title, R.id.ib_dot, R.id.ib_msg,
+                IB_ROWS, IB_LABELS, IB_TEMPS, slots = (1..4).toList(),
             )
             // TempPro: only the probes its thermometers have reported.
             val ts = devices.getValue(ProbeStore.TEMPPRO)
             column(
-                v, ts, R.id.ts_dot, R.id.ts_msg, TS_ROWS, TS_LABELS, TS_TEMPS,
-                ORANGE, slots = ts.probes.filter { it.present }.map { it.number }.take(4),
+                v, ProbeStore.TEMPPRO, ts, R.id.ts_title, R.id.ts_dot, R.id.ts_msg,
+                TS_ROWS, TS_LABELS, TS_TEMPS, slots = ts.probes.filter { it.present }.map { it.number }.take(4),
             )
 
             click(ctx, v, R.id.area_inkbird, ProbeStore.INKBIRD, 2)
@@ -76,9 +75,12 @@ class ProbeWidget : AppWidgetProvider() {
         }
 
         private fun column(
-            v: RemoteViews, d: ProbeStore.Device, dot: Int, msg: Int,
-            rows: IntArray, labels: IntArray, temps: IntArray, color: Int, slots: List<Int>,
+            v: RemoteViews, key: String, d: ProbeStore.Device, title: Int, dot: Int, msg: Int,
+            rows: IntArray, labels: IntArray, temps: IntArray, slots: List<Int>,
         ) {
+            val color = Custom.color(key)
+            v.setTextViewText(title, Custom.title(key))
+            v.setTextColor(title, color)
             val live = d.status == ProbeStore.Status.LIVE
             v.setTextColor(dot, if (live) LIVE_DOT else DIM)
             val message = when {
@@ -96,7 +98,7 @@ class ProbeWidget : AppWidgetProvider() {
                 v.setViewVisibility(rows[i], View.VISIBLE)
                 val p = d.probes.firstOrNull { it.number == n }
                 val hasTemp = p != null && p.present && p.tipC != null
-                v.setTextViewText(labels[i], "P$n")
+                v.setTextViewText(labels[i], Custom.probeLabel(key, n))
                 v.setTextViewText(temps[i], if (hasTemp) temp(p!!.tipC!!) else "—")
                 v.setTextColor(temps[i], if (hasTemp) color else DIM)
             }

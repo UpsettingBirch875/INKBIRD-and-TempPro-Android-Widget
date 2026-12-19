@@ -22,9 +22,12 @@ How it works:
 - TempPro reconnects by address without searching, so Android may not know a thermometer's name. The
   widget then checks the connection for a ThermoPro service, and remembers the address for next time.
 
-Setup: install, open the Probe Temps icon once to allow Nearby devices, then add the widget from your
-Home screen's widget list. Tapping a thermometer on the widget opens its app. Opening the Probe Temps
-icon later shows a status readout (connections seen, messages received) for troubleshooting.
+Setup: install, open the Probe Debug icon once to allow Nearby devices, then add the widget from your
+Home screen's widget list. Tapping a thermometer on the widget opens its app.
+
+The **Probe Debug** app icon opens a screen with the same probe temps, a **Debug** button (connections
+seen, what was joined, messages received and the last raw data) and a settings gear. Settings: the
+temperature unit, each column's name and colour, and each probe's name and icon.
 
 Build: `./gradlew :app:assembleDebug` (needs the Android SDK; set `sdk.dir` in `local.properties`).
 Tests for the data formats: `./gradlew :app:testDebugUnitTest`.

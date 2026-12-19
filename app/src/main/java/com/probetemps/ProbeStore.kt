@@ -45,8 +45,12 @@ object ProbeStore {
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
 
-    /** °F in the countries that use it, °C everywhere else. */
-    fun useF(): Boolean = Locale.getDefault().country in setOf("US", "LR", "MM", "BS", "BZ", "KY", "PW", "FM", "MH")
+    /** °F or °C as chosen in Settings; by default °F in the countries that use it. */
+    fun useF(): Boolean = when (Custom.unit()) {
+        Custom.Unit.F -> true
+        Custom.Unit.C -> false
+        Custom.Unit.AUTO -> Locale.getDefault().country in setOf("US", "LR", "MM", "BS", "BZ", "KY", "PW", "FM", "MH")
+    }
 
     fun format(c: Double?): String {
         if (c == null) return "--"
@@ -117,6 +121,7 @@ object ProbeStore {
 
     fun load(ctx: Context) {
         appContext = ctx.applicationContext
+        Custom.init(ctx)
         val s = ctx.getSharedPreferences(PREFS, 0).getString("devices", null) ?: return
         val root = runCatching { JSONObject(s) }.getOrNull() ?: return
         synchronized(this) {
