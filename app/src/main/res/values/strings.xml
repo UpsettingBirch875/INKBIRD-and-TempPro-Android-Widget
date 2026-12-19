@@ -3,6 +3,6 @@
     <string name="app_name">Probe Temps</string>
     <string name="widget_name">Probe Temps</string>
     <string name="widget_title">Probe temps</string>
-    <string name="widget_description">Live temps from your TempSpike and INKBIRD probes</string>
+    <string name="widget_description">Live probe temps from Temp Pro and INKBIRD, side by side</string>
     <color name="icon_bg">#FF1B1F27</color>
 </resources>

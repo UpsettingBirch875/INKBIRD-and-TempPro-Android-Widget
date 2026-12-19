@@ -16,7 +16,11 @@ import android.text.style.StyleSpan
 import android.widget.RemoteViews
 import java.util.Date
 
-/** The Home screen widget: both thermometers, one line per probe. */
+/**
+ * The Home screen widget: both thermometers, one line per probe.
+ * Tapping a thermometer's section opens its own app (Temp Pro or INKBIRD); the
+ * widget then reads along on the connection that app opens.
+ */
 class ProbeWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
@@ -38,52 +42,35 @@ class ProbeWidget : AppWidgetProvider() {
 
         private fun build(ctx: Context): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_probes)
-            val useF = ProbeStore.useF(ctx)
-            val devices = ProbeStore.all()
-
-            val running = ProbeStore.running
-            val newest = devices.maxOf { it.second.updatedAt }
+            val devices = ProbeStore.all().toMap()
+            val live = devices.values.filter { it.status == ProbeStore.Status.LIVE }
             v.setTextViewText(
                 R.id.updated,
-                when {
-                    !running -> "Tap to start"
-                    ProbeStore.paused() -> "Paused"
-                    newest > 0 -> DateFormat.getTimeFormat(ctx).format(Date(newest))
-                    else -> "Searching"
-                }
+                live.maxOfOrNull { it.updatedAt }?.takeIf { it > 0 }
+                    ?.let { DateFormat.getTimeFormat(ctx).format(Date(it)) } ?: ""
             )
 
-            val ts = devices.first { it.first == ProbeStore.TEMPSPIKE }.second
-            val ink = devices.first { it.first == ProbeStore.INKBIRD }.second
-            v.setTextViewText(R.id.title1, ts.title)
-            v.setTextViewText(R.id.status1, status(ts, running))
-            v.setTextViewText(R.id.probes1, probes(ts, useF, running))
-            v.setTextViewText(R.id.title2, ink.title)
-            v.setTextViewText(R.id.status2, status(ink, running))
-            v.setTextViewText(R.id.probes2, probes(ink, useF, running))
-
-            val open = PendingIntent.getActivity(
-                ctx, 0,
-                Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_AUTOSTART, true),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            v.setOnClickPendingIntent(R.id.root, open)
+            fun section(key: String, title: Int, status: Int, probes: Int, area: Int, req: Int) {
+                val d = devices.getValue(key)
+                v.setTextViewText(title, d.title)
+                v.setTextViewText(status, if (d.status == ProbeStore.Status.LIVE) "Live" else "")
+                v.setTextViewText(probes, probeText(d))
+                v.setOnClickPendingIntent(area, PendingIntent.getActivity(
+                    ctx, req,
+                    Intent(ctx, LaunchActivity::class.java).putExtra(LaunchActivity.EXTRA_KEY, key),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                ))
+            }
+            section(ProbeStore.TEMPSPIKE, R.id.title1, R.id.status1, R.id.probes1, R.id.area1, 1)
+            section(ProbeStore.INKBIRD, R.id.title2, R.id.status2, R.id.probes2, R.id.area2, 2)
             return v
         }
 
-        private fun status(d: ProbeStore.Device, running: Boolean): String =
-            if (!running) "" else ProbeService.statusWord(d.status)
-
-        private fun probes(d: ProbeStore.Device, useF: Boolean, running: Boolean): CharSequence {
+        private fun probeText(d: ProbeStore.Device): CharSequence {
             val sb = SpannableStringBuilder()
             val shown = d.probes.filter { it.present }
-            if (shown.isEmpty()) {
-                val msg = when {
-                    !running -> "Not connected"
-                    d.status == ProbeStore.Status.PAUSED -> "Paused for pairing"
-                    d.status == ProbeStore.Status.CONNECTED -> "No probes out of the dock"
-                    else -> "Looking for thermometer"
-                }
+            if (d.status != ProbeStore.Status.LIVE || shown.isEmpty()) {
+                val msg = if (d.status == ProbeStore.Status.LIVE) "No probes in use" else "Tap to open ${d.appName}"
                 sb.append(msg, ForegroundColorSpan(MUTED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 return sb
             }
@@ -91,12 +78,12 @@ class ProbeWidget : AppWidgetProvider() {
                 if (i > 0) sb.append("\n")
                 sb.append("P${p.number}  ", ForegroundColorSpan(MUTED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val start = sb.length
-                sb.append(ProbeStore.format(p.tipC, useF))
+                sb.append(ProbeStore.format(p.tipC))
                 sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(RelativeSizeSpan(1.35f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (p.ambientC != null) {
                     sb.append("   ")
-                    sb.append("grill ${ProbeStore.format(p.ambientC, useF)}", ForegroundColorSpan(ACCENT), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.append("grill ${ProbeStore.format(p.ambientC)}", ForegroundColorSpan(ACCENT), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
             return sb

@@ -3,37 +3,38 @@ package com.probetemps
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Latest readings, saved so the widget can draw them even after the app process restarts. */
+/** Latest readings, saved so the widget can draw them even after the process restarts. */
 object ProbeStore {
-    enum class Status { OFF, SEARCHING, CONNECTING, CONNECTED, LOST, PAUSED }
+    /** OFF: widget reader not running. WAITING: the brand's app isn't connected. LIVE: mirroring its connection. */
+    enum class Status { OFF, WAITING, LIVE }
 
     data class Device(
         val title: String,
+        val appName: String,
+        val appPackage: String,
         val status: Status = Status.OFF,
         val probes: List<ProbeReading> = emptyList(),
         val updatedAt: Long = 0,
     )
 
-    const val INKBIRD = "inkbird"
     const val TEMPSPIKE = "tempspike"
+    const val INKBIRD = "inkbird"
 
     private const val PREFS = "probe_store"
     private val listeners = mutableListOf<() -> Unit>()
 
     @Volatile var running = false
 
-    /** While paused, the thermometers are left free so their own apps can connect (for example to pair a new probe). */
-    @Volatile var pausedUntil = 0L
-    fun paused() = pausedUntil > System.currentTimeMillis()
-
     private val devices = linkedMapOf(
-        TEMPSPIKE to Device("TempSpike TP963"),
-        INKBIRD to Device("INKBIRD ING14"),
+        TEMPSPIKE to Device("TempSpike TP963", "Temp Pro", "cn.com.adsmart.wifibbq"),
+        INKBIRD to Device("INKBIRD ING14", "INKBIRD", "com.inkbird.inkbirdapp"),
     )
 
     fun all(): List<Pair<String, Device>> = synchronized(this) { devices.toList() }
+    fun get(key: String): Device = synchronized(this) { devices.getValue(key) }
 
     fun update(ctx: Context, key: String, change: (Device) -> Device) {
         synchronized(this) { devices[key] = change(devices.getValue(key)) }
@@ -44,14 +45,14 @@ object ProbeStore {
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
 
-    // ---- units ----
-    fun useF(ctx: Context) = ctx.getSharedPreferences(PREFS, 0).getBoolean("useF", true)
-    fun setUseF(ctx: Context, v: Boolean) = ctx.getSharedPreferences(PREFS, 0).edit().putBoolean("useF", v).apply()
+    /** °F in the countries that use it, °C everywhere else. */
+    fun useF(): Boolean = Locale.getDefault().country in setOf("US", "LR", "MM", "BS", "BZ", "KY", "PW", "FM", "MH")
 
-    fun format(c: Double?, useF: Boolean): String {
+    fun format(c: Double?): String {
         if (c == null) return "--"
-        val v = if (useF) c * 9 / 5 + 32 else c
-        return "${v.roundToInt()}°${if (useF) "F" else "C"}"
+        val f = useF()
+        val v = if (f) c * 9 / 5 + 32 else c
+        return "${v.roundToInt()}°${if (f) "F" else "C"}"
     }
 
     // ---- persistence ----
@@ -66,7 +67,6 @@ object ProbeStore {
                         p.tipC?.let { put("tip", it) }
                         p.ambientC?.let { put("amb", it) }
                         put("present", p.present)
-                        p.battery?.let { put("bat", it) }
                     })
                 }
                 root.put(k, JSONObject().apply {
@@ -76,15 +76,11 @@ object ProbeStore {
                 })
             }
         }
-        ctx.getSharedPreferences(PREFS, 0).edit()
-            .putString("devices", root.toString())
-            .putBoolean("running", running)
-            .apply()
+        ctx.getSharedPreferences(PREFS, 0).edit().putString("devices", root.toString()).apply()
     }
 
     fun load(ctx: Context) {
-        val prefs = ctx.getSharedPreferences(PREFS, 0)
-        val s = prefs.getString("devices", null) ?: return
+        val s = ctx.getSharedPreferences(PREFS, 0).getString("devices", null) ?: return
         val root = runCatching { JSONObject(s) }.getOrNull() ?: return
         synchronized(this) {
             for (k in devices.keys.toList()) {
@@ -97,16 +93,11 @@ object ProbeStore {
                         tipC = if (p.has("tip")) p.getDouble("tip") else null,
                         ambientC = if (p.has("amb")) p.getDouble("amb") else null,
                         present = p.optBoolean("present"),
-                        battery = if (p.has("bat")) p.getInt("bat") else null,
                     )
                 }
                 val status = runCatching { Status.valueOf(o.optString("status")) }.getOrDefault(Status.OFF)
-                devices[k] = devices.getValue(k).copy(
-                    status = status, probes = probes, updatedAt = o.optLong("updatedAt"),
-                )
+                devices[k] = devices.getValue(k).copy(status = status, probes = probes, updatedAt = o.optLong("updatedAt"))
             }
         }
     }
-
-    fun wasRunning(ctx: Context) = ctx.getSharedPreferences(PREFS, 0).getBoolean("running", false)
 }
