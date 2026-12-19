@@ -25,9 +25,9 @@ import java.util.Date
 /**
  * Background reader for the widget. It never connects to a thermometer on its own:
  * every few seconds it looks at the Bluetooth connections TempPro and INKBIRD have
- * open, joins those, and reads along. Every 30 seconds it steps out and only rejoins
- * if the official app is still connected, so it never keeps a thermometer to itself
- * and the official app can always find it again.
+ * open, joins those 15 seconds after they appear, and reads along without holding them.
+ * It also steps out regularly and rejoins only if the link stays up without it, so even
+ * on a phone that lets it hold a link, a thermometer is never kept from its app for long.
  *
  * INKBIRD is one hub. TempPro can be several ThermoPro thermometers at once; their
  * probes are shown together in the widget's TempPro column.
@@ -35,7 +35,7 @@ import java.util.Date
 @SuppressLint("MissingPermission") // checked in hasPermission() before any Bluetooth call
 class ProbeService : Service() {
 
-    private class Joined(val key: String, val client: GattClient)
+    private class Joined(val key: String, val client: GattClient, val since: Long = System.currentTimeMillis())
 
     private val handler = Handler(Looper.getMainLooper())
     private val joined = mutableMapOf<String, Joined>()                 // by device address
@@ -65,7 +65,6 @@ class ProbeService : Service() {
             for ((key, _) in ProbeStore.all()) ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.WAITING) }
             idleSince = System.currentTimeMillis()
             handler.post(watch)
-            handler.postDelayed(stepOut, STEP_OUT_MS)
         }
         return START_STICKY
     }
@@ -109,6 +108,20 @@ class ProbeService : Service() {
         firstSeen.keys.retainAll(addresses)
         joined.entries.filter { it.key !in addresses }.forEach { (address, j) -> left(address, j.client) }
 
+        // Safety net: step out of every connection regularly, even a ride-along one, in
+        // case this phone lets the widget hold it after all. Then rejoin only once the link
+        // has stayed up for SETTLE_MS without the widget, i.e. an app really holds it. If
+        // nobody does, the link drops and the thermometer is free for its app to find.
+        joined.entries.filter { (_, j) -> now - j.since >= if (j.client.ridesAlong) RIDE_ALONG_MS else HOLDING_MS }
+            .forEach { (address, j) ->
+                j.client.close()
+                joined.remove(address)
+                tempProProbes.remove(address)
+                firstSeen[address] = now
+            }
+        // Which brands still have a link up (the widget keeps their last temps meanwhile).
+        val linkedBrands = connected.filter { it.address !in notOurs }.mapNotNull { keyFor(it) }.toSet()
+
         var anyThermometer = false
         for (d in connected) {
             if (d.address in notOurs) continue
@@ -128,7 +141,9 @@ class ProbeService : Service() {
             }
         }
         for ((key, _) in ProbeStore.all()) {
-            if (joined.values.none { it.key == key } && ProbeStore.get(key).status != ProbeStore.Status.WAITING) {
+            if (key !in linkedBrands && joined.values.none { it.key == key } &&
+                ProbeStore.get(key).status != ProbeStore.Status.WAITING
+            ) {
                 ProbeStore.update(this, key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
             }
         }
@@ -202,27 +217,6 @@ class ProbeService : Service() {
         ProbeStore.update(this, j.key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
     }
 
-    /**
-     * Only for phones without ride-along connections: a normal client keeps the link up
-     * even after the official app lets go, so step out regularly and rejoin only if the
-     * app still holds it. Ride-along clients never hold the link and are left alone.
-     */
-    private val stepOut = object : Runnable {
-        override fun run() {
-            val holding = joined.entries.filter { !it.value.client.ridesAlong }
-            if (holding.isNotEmpty()) {
-                holding.forEach { (address, j) ->
-                    j.client.close()
-                    joined.remove(address)
-                    tempProProbes.remove(address)
-                }
-                handler.removeCallbacks(watch)
-                handler.postDelayed(watch, 3_000) // give Android a moment to drop a link nobody else holds
-            }
-            handler.postDelayed(this, STEP_OUT_MS)
-        }
-    }
-
     /** What the widget can see, for the status screen behind the Probe Temps icon. */
     private fun writeStatus(connected: List<BluetoothDevice>) {
         val sb = StringBuilder("Checked at ${DateFormat.getTimeFormat(this).format(Date())}\n\n")
@@ -242,7 +236,8 @@ class ProbeService : Service() {
             mine.forEach { (address, j) ->
                 val c = j.client
                 sb.append("  ${c.state}, ${c.tag} ($address)\n")
-                sb.append("  connection: ${if (c.ridesAlong) "rides along (never holds it)" else "normal (steps out every 30 s)"}\n")
+                sb.append("  connection: ${if (c.ridesAlong) "rides along (never holds it)" else "normal (holds it; steps out every 30 s)"}\n")
+                sb.append("  joined ${(System.currentTimeMillis() - j.since) / 1000} s ago\n")
                 sb.append("  messages received: ${c.messages}\n")
                 if (c.lastData.isNotEmpty()) sb.append("  last: ${c.lastData}\n")
                 if (c.kinds.size > 1) {
@@ -311,8 +306,12 @@ class ProbeService : Service() {
         const val ACTION_STOP = "com.probetemps.STOP"
         private const val CHANNEL = "reader"
         private const val NOTIF_ID = 1
-        private const val STEP_OUT_MS = 30_000L
+        /** Wait this long after a link appears (or after stepping out) before joining. */
         private const val SETTLE_MS = 15_000L
+        /** Step out of a ride-along connection this often (it shouldn't hold the link; this is a safety net). */
+        private const val RIDE_ALONG_MS = 60_000L
+        /** Step out of a normal connection (it does hold the link) this often. */
+        private const val HOLDING_MS = 30_000L
         private const val IDLE_STOP_MS = 15 * 60_000L
 
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, ProbeService::class.java))

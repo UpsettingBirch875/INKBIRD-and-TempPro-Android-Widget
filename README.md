@@ -12,8 +12,10 @@ How it works (built so the TempPro and INKBIRD apps work exactly as without it):
   that Bluetooth connection, and the widget reads along on it.
 - It joins as Android's "opportunistic" client: it never holds the connection, so the moment the app's
   connection ends the thermometer is free again and the app can always reconnect. (Android only allows
-  this for apps targeting Android 11, which is why `targetSdk` is 30. Phones that refuse it get a normal
-  client that steps out every 30 seconds.)
+  this for apps targeting Android 11, which is why `targetSdk` is 30.)
+- Safety net: it steps out of every connection regularly (ride-along every 60 s; a normal client, on
+  phones that refuse ride-along, every 30 s) and rejoins only once the link has stayed up 15 seconds
+  without it, i.e. an app really holds it. Otherwise the link drops and the app can find its thermometer.
 - It waits 15 seconds after an app connects before joining, so the app's own setup is never disturbed.
 - TempPro thermometers: it only listens, never reads or writes. INKBIRD hub: one read on joining, and
   after that a read only if the hub stops sending temps by itself (at most every 30 seconds).

@@ -14,8 +14,8 @@ android {
         // "opportunistic" Bluetooth client the widget rides along with (see GattClient).
         // Raising this makes the widget fall back to a client that holds the connection.
         targetSdk = 30
-        versionCode = 8
-        versionName = "2.4"
+        versionCode = 9
+        versionName = "2.5"
     }
 
     buildTypes {
