@@ -7,12 +7,17 @@ A Home screen widget that shows the probe temps from an INKBIRD ING14 / INT-14-B
 slots) and ThermoPro thermometers (right, "TempPro", in orange), while the TempPro and INKBIRD apps
 keep working as usual. Only probe (food) temps are shown; the grill readings are left out.
 
-How it works:
-- The widget never connects to a thermometer itself. When Temp Pro or INKBIRD connects, Android shares
+How it works (built so the TempPro and INKBIRD apps work exactly as without it):
+- The widget never connects to a thermometer itself. When TempPro or INKBIRD connects, Android shares
   that Bluetooth connection, and the widget reads along on it.
-- It only listens and reads; it never sends anything to a thermometer, so it can't disturb the apps.
-- Every 30 seconds it steps out and rejoins only if the brand's app is still connected, so it never
-  keeps a thermometer to itself and the apps can always find their thermometer.
+- It joins as Android's "opportunistic" client: it never holds the connection, so the moment the app's
+  connection ends the thermometer is free again and the app can always reconnect. (Android only allows
+  this for apps targeting Android 11, which is why `targetSdk` is 30. Phones that refuse it get a normal
+  client that steps out every 30 seconds.)
+- It waits 15 seconds after an app connects before joining, so the app's own setup is never disturbed.
+- TempPro thermometers: it only listens, never reads or writes. INKBIRD hub: one read on joining, and
+  after that a read only if the hub stops sending temps by itself (at most every 30 seconds).
+- Settings has a switch to turn the widget's reading off entirely.
 - Its background reader starts by itself when either app connects to a thermometer, and stops after
   15 minutes with neither connected.
 - Probes newly paired in the INKBIRD app show up on their own (the hub reports which slots are in use).

@@ -18,14 +18,13 @@ class ConnectReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED || ProbeStore.running) return
-        if (Build.VERSION.SDK_INT >= 31 &&
-            ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!ctx.bluetoothAllowed()) return
         val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         val name = runCatching { device?.name }.getOrNull()
         ProbeStore.load(ctx) // also loads remembered addresses, for a thermometer Android lost the name of
+        if (!Custom.readAlong()) return
         if (Ing14Protocol.isNameMatch(name) || ThermoProClient.isNameMatch(name) ||
             (device != null && ProbeStore.keyForAddress(device.address) != null)
         ) {

@@ -18,10 +18,7 @@ class LaunchActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val missing = buildList {
-            if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = missingPermissions()
         if (missing.isEmpty()) proceed() else requestPermissions(missing.toTypedArray(), 1)
     }
 
@@ -31,9 +28,7 @@ class LaunchActivity : Activity() {
     }
 
     private fun proceed() {
-        val btOk = Build.VERSION.SDK_INT < 31 ||
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        if (btOk) {
+        if (bluetoothAllowed()) {
             ProbeService.start(this)
         } else {
             Toast.makeText(this, "The widget needs the Nearby devices permission to read the thermometers", Toast.LENGTH_LONG).show()

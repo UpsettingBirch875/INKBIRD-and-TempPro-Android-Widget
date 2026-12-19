@@ -90,10 +90,7 @@ class MainActivity : Activity() {
     }
 
     private fun askPermissions() {
-        val missing = buildList {
-            if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = missingPermissions()
         if (missing.isEmpty()) startReader() else requestPermissions(missing.toTypedArray(), 1)
     }
 
@@ -103,9 +100,7 @@ class MainActivity : Activity() {
     }
 
     private fun startReader() {
-        val ok = Build.VERSION.SDK_INT < 31 ||
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        if (ok) runCatching { ProbeService.start(this) }
+        if (bluetoothAllowed()) runCatching { ProbeService.start(this) }
         render()
     }
 
@@ -119,8 +114,7 @@ class MainActivity : Activity() {
         val newest = ProbeStore.all().map { it.second }.filter { it.status == ProbeStore.Status.LIVE }
             .maxOfOrNull { it.updatedAt } ?: 0
         updated.text = when {
-            Build.VERSION.SDK_INT >= 31 &&
-                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED ->
+            !bluetoothAllowed() ->
                 "Allow Nearby devices for Probe Debug in your phone's settings"
             newest > 0 -> "Updated ${DateFormat.getTimeFormat(this).format(Date(newest))}"
             else -> ""

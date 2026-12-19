@@ -3,8 +3,10 @@
 
     <!-- Read along on the thermometer connections TempPro and INKBIRD open.
          No scanning and no location: the widget never searches for devices itself. -->
+    <!-- The app targets Android 11, so BLUETOOTH is what applies on every Android version.
+         BLUETOOTH_CONNECT only matters if the target is ever raised. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />

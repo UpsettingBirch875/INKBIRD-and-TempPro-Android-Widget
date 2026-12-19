@@ -50,6 +50,23 @@ class SettingsActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
+        // Reading along
+        section("Widget reading")
+        val reading = android.widget.Switch(this).apply {
+            text = "Read along with the INKBIRD and TempPro apps"
+            setTextColor(TEXT)
+            isChecked = Custom.readAlong()
+        }
+        list.addView(reading)
+        list.addView(text("Turn off to leave the thermometers completely to their apps. The widget then stops updating.", 13f, MUTED))
+        saves += {
+            if (reading.isChecked != Custom.readAlong()) {
+                Custom.setReadAlong(reading.isChecked)
+                if (reading.isChecked) runCatching { ProbeService.start(this) }
+                else startService(android.content.Intent(this, ProbeService::class.java).setAction(ProbeService.ACTION_STOP))
+            }
+        }
+
         // Units
         section("Temperature unit")
         val units = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }

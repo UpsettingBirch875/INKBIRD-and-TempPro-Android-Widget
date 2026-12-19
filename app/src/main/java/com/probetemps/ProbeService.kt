@@ -42,6 +42,8 @@ class ProbeService : Service() {
     private val tempProProbes = linkedMapOf<String, List<ProbeReading>>()  // by device address
     /** Connected devices that turned out not to be a thermometer; not checked again this run. */
     private val notOurs = mutableSetOf<String>()
+    /** When each connection was first seen. The widget joins only once the app has had time to set it up. */
+    private val firstSeen = mutableMapOf<String, Long>()
     private var idleSince = 0L
     private var lastWidgetPush = 0L
 
@@ -52,7 +54,8 @@ class ProbeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Android requires this promptly after startForegroundService.
         runCatching { startInForeground() }.onFailure { stopSelf(); return START_NOT_STICKY }
-        if (intent?.action == ACTION_STOP || !hasPermission()) {
+        Custom.init(this)
+        if (intent?.action == ACTION_STOP || !hasPermission() || !Custom.readAlong()) {
             shutdown(); return START_NOT_STICKY
         }
         if (!ProbeStore.running) {
@@ -72,8 +75,7 @@ class ProbeService : Service() {
         super.onDestroy()
     }
 
-    private fun hasPermission() = Build.VERSION.SDK_INT < 31 ||
-        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    private fun hasPermission() = bluetoothAllowed()
 
     // ---- follow the official apps' connections ----
     private val watch = object : Runnable {
@@ -100,6 +102,12 @@ class ProbeService : Service() {
         if (!hasPermission()) { shutdown(); return }
         // Every app's open connections on this phone, not just ours.
         val connected = runCatching { bt.getConnectedDevices(BluetoothProfile.GATT) }.getOrDefault(emptyList())
+        val now = System.currentTimeMillis()
+
+        // A connection that has ended: let go of it straight away.
+        val addresses = connected.map { it.address }.toSet()
+        firstSeen.keys.retainAll(addresses)
+        joined.entries.filter { it.key !in addresses }.forEach { (address, j) -> left(address, j.client) }
 
         var anyThermometer = false
         for (d in connected) {
@@ -107,6 +115,10 @@ class ProbeService : Service() {
             val key = keyFor(d)
             if (key != null) anyThermometer = true
             if (d.address in joined) continue
+            // Give the official app time to finish setting up its connection (security
+            // check, service discovery, turning on updates) before the widget joins.
+            val seen = firstSeen.getOrPut(d.address) { now }
+            if (now - seen < SETTLE_MS) continue
             when {
                 key != null -> join(key, d, known = true)
                 // A connection we can't put a name to may still be a ThermoPro: join it
@@ -123,7 +135,6 @@ class ProbeService : Service() {
         writeStatus(connected)
 
         // Nothing to mirror for a while (cook over, apps closed): stop and clear the notification.
-        val now = System.currentTimeMillis()
         if (anyThermometer) idleSince = now
         else if (now - idleSince > IDLE_STOP_MS) shutdown()
     }
@@ -191,13 +202,20 @@ class ProbeService : Service() {
         ProbeStore.update(this, j.key) { it.copy(status = ProbeStore.Status.WAITING, probes = emptyList()) }
     }
 
-    /** Step out of every connection; [check] rejoins the ones an official app still holds. */
+    /**
+     * Only for phones without ride-along connections: a normal client keeps the link up
+     * even after the official app lets go, so step out regularly and rejoin only if the
+     * app still holds it. Ride-along clients never hold the link and are left alone.
+     */
     private val stepOut = object : Runnable {
         override fun run() {
-            if (joined.isNotEmpty()) {
-                joined.values.forEach { it.client.close() }
-                joined.clear()
-                tempProProbes.clear()
+            val holding = joined.entries.filter { !it.value.client.ridesAlong }
+            if (holding.isNotEmpty()) {
+                holding.forEach { (address, j) ->
+                    j.client.close()
+                    joined.remove(address)
+                    tempProProbes.remove(address)
+                }
                 handler.removeCallbacks(watch)
                 handler.postDelayed(watch, 3_000) // give Android a moment to drop a link nobody else holds
             }
@@ -218,9 +236,13 @@ class ProbeService : Service() {
             sb.append("\n${dev.title}:\n")
             val mine = joined.entries.filter { it.value.key == key }
             if (mine.isEmpty()) sb.append("  not joined\n")
+            firstSeen.filter { (a, t) -> a !in joined && ProbeStore.keyForAddress(a) == key && t > 0 }.forEach { (a, _) ->
+                sb.append("  waiting for the app to finish connecting ($a)\n")
+            }
             mine.forEach { (address, j) ->
                 val c = j.client
                 sb.append("  ${c.state}, ${c.tag} ($address)\n")
+                sb.append("  connection: ${if (c.ridesAlong) "rides along (never holds it)" else "normal (steps out every 30 s)"}\n")
                 sb.append("  messages received: ${c.messages}\n")
                 if (c.lastData.isNotEmpty()) sb.append("  last: ${c.lastData}\n")
                 if (c.kinds.size > 1) {
@@ -290,6 +312,7 @@ class ProbeService : Service() {
         private const val CHANNEL = "reader"
         private const val NOTIF_ID = 1
         private const val STEP_OUT_MS = 30_000L
+        private const val SETTLE_MS = 15_000L
         private const val IDLE_STOP_MS = 15 * 60_000L
 
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, ProbeService::class.java))

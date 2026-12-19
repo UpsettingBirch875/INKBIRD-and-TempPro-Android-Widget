@@ -59,6 +59,11 @@ object Custom {
     fun color(key: String): Int = android.graphics.Color.parseColor(colorHex(key))
     fun setColor(key: String, hex: String) = p()?.edit()?.putString("color_$key", hex)?.apply()
 
+    // ---- reading along at all ----
+    /** Off = the widget leaves the thermometers completely alone (and shows nothing new). */
+    fun readAlong(): Boolean = p()?.getBoolean("read_along", true) ?: true
+    fun setReadAlong(on: Boolean) = p()?.edit()?.putBoolean("read_along", on)?.apply()
+
     // ---- units ----
     fun unit(): Unit = runCatching { Unit.valueOf(p()?.getString("unit", null) ?: "AUTO") }.getOrDefault(Unit.AUTO)
     fun setUnit(u: Unit) = p()?.edit()?.putString("unit", u.name)?.apply()

@@ -10,9 +10,12 @@ android {
     defaultConfig {
         applicationId = "com.probetemps"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 7
-        versionName = "2.3"
+        // Android 11 on purpose: Android only lets apps targeting 11 or lower use the
+        // "opportunistic" Bluetooth client the widget rides along with (see GattClient).
+        // Raising this makes the widget fall back to a client that holds the connection.
+        targetSdk = 30
+        versionCode = 8
+        versionName = "2.4"
     }
 
     buildTypes {
@@ -20,6 +23,11 @@ android {
             isMinifyEnabled = false
         }
     }
+    lint {
+        // Installed directly, not from Google Play; the old target is deliberate (see targetSdk).
+        disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

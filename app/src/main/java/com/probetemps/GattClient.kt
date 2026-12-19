@@ -47,9 +47,38 @@ abstract class GattClient(
     protected abstract fun onReady(g: BluetoothGatt)
     protected abstract fun onValue(uuid: UUID, value: ByteArray)
 
+    /**
+     * Whether this client rides along without holding the link. Android drops such a
+     * client the moment the official app's connection ends, so the thermometer is never
+     * kept busy by the widget and the app can always find it again.
+     */
+    @Volatile var ridesAlong = false
+        private set
+
+    /** Last time each characteristic sent a notification by itself. */
+    private val lastNotify = mutableMapOf<UUID, Long>()
+
+    protected fun notifiedWithin(uuid: UUID, ms: Long): Boolean =
+        (lastNotify[uuid] ?: 0L) > System.currentTimeMillis() - ms
+
     fun connect() {
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        gatt = connectRidingAlong()
+            ?: device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE).also { ridesAlong = false }
     }
+
+    /**
+     * Android's "opportunistic" GATT client: joins an existing connection but never
+     * holds it or starts one. Not public API, so it's looked up at run time; phones that
+     * don't offer it fall back to a normal client (the reader then steps out regularly).
+     */
+    private fun connectRidingAlong(): BluetoothGatt? = runCatching {
+        val m = BluetoothDevice::class.java.getMethod(
+            "connectGatt", Context::class.java, Boolean::class.javaPrimitiveType, BluetoothGattCallback::class.java,
+            Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Handler::class.java,
+        )
+        m.invoke(device, context, false, callback, BluetoothDevice.TRANSPORT_LE, true, BluetoothDevice.PHY_LE_1M_MASK, null)
+            as BluetoothGatt?
+    }.getOrNull()?.also { ridesAlong = true }
 
     fun close() {
         closed = true
@@ -137,6 +166,7 @@ abstract class GattClient(
         val copy = value.copyOf()
         handler.post {
             if (closed) return@post
+            if (!readDone) lastNotify[uuid] = System.currentTimeMillis()
             if (copy.isNotEmpty()) {
                 messages++
                 lastData = copy.joinToString(" ") { "%02x".format(it) }

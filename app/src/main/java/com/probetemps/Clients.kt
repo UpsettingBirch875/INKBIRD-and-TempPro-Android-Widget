@@ -7,9 +7,10 @@ import java.util.UUID
 
 /**
  * INKBIRD ING14, on the connection the INKBIRD app opened. The INKBIRD app has
- * already done the hub's security check on that connection, so this only reads
- * the temps and slot status (same 10-second rhythm as the INKBIRD app) and listens
- * for the values the hub pushes. Reads go only to this client and don't affect the app.
+ * already done the hub's security check on that connection. This listens for the temps
+ * and slot status the hub sends by itself; it reads them once on joining, and again
+ * only if the hub stops sending (every 30 seconds at most, less often than the INKBIRD
+ * app's own reads). A read's answer goes only to this client.
  */
 class Ing14Client(
     context: Context,
@@ -25,18 +26,24 @@ class Ing14Client(
     private var temps: List<Pair<Double?, Double?>> = emptyList()
     private var connected: List<Boolean>? = null
 
-    private val poll = object : Runnable {
+    private fun readBoth() {
+        char(P.SERVICE, P.TEMPS)?.let { read(it) }
+        char(P.SERVICE, P.STATE)?.let { read(it) }
+    }
+
+    /** Only if the hub has stopped sending temps by itself; normally nothing is read. */
+    private val fallback = object : Runnable {
         override fun run() {
-            char(P.SERVICE, P.TEMPS)?.let { read(it) }
-            char(P.SERVICE, P.STATE)?.let { read(it) }
-            handler.postDelayed(this, 10_000)
+            if (!notifiedWithin(P.TEMPS, 25_000)) readBoth()
+            handler.postDelayed(this, 30_000)
         }
     }
 
     override fun onReady(g: BluetoothGatt) {
         char(P.SERVICE, P.TEMPS)?.let { listen(it) }
         char(P.SERVICE, P.STATE)?.let { listen(it) }
-        handler.post(poll)
+        readBoth() // once, so the widget has temps straight away
+        handler.postDelayed(fallback, 30_000)
     }
 
     override fun onValue(uuid: UUID, value: ByteArray) {
@@ -62,9 +69,8 @@ class Ing14Client(
  *  - TempSpike family (TP963, TP962, TP970...): pushes each probe's reading itself.
  *  - TP920 family (TP938, TP25, TP920, TP930...): pushes all probes every few seconds;
  *    TempPro acknowledges each update itself.
- * This only listens, and never sends anything the TempPro app could mistake for a
- * reply. If the value can also be read, it reads it every 5 seconds as a backup; a
- * read's answer comes back only to this client.
+ * This only listens: it never reads or writes, so the TempPro app's traffic with the
+ * thermometer is exactly what it would be without the widget.
  */
 class ThermoProClient(
     context: Context,
@@ -96,16 +102,8 @@ class ThermoProClient(
         Family.TP920 -> char(Tp920Protocol.SERVICE, Tp920Protocol.NOTIFY)
     }
 
-    private val poll = object : Runnable {
-        override fun run() {
-            notifyChar()?.let { read(it) }
-            handler.postDelayed(this, 5_000)
-        }
-    }
-
     override fun onReady(g: BluetoothGatt) {
         notifyChar()?.let { listen(it) }
-        handler.post(poll)
     }
 
     override fun onValue(uuid: UUID, value: ByteArray) {
