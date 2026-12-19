@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * A read-only GATT client that joins a Bluetooth connection another app on the
- * phone (Temp Pro or INKBIRD) already has open. Android shares one link between
+ * phone (TempPro or INKBIRD) already has open. Android shares one link between
  * all apps connected to the same device. This client never writes anything to the
  * thermometer: it registers locally for the notifications the official app already
  * turned on, and reads values. Reads run one at a time, as Android requires.
@@ -35,8 +35,8 @@ abstract class GattClient(
     private val readTimeout = Runnable { busy = false; next() }
 
     abstract val tag: String
-    /** The service that proves this is the right thermometer. */
-    protected abstract val service: UUID
+    /** Whether the device has the Bluetooth service that proves it's the right kind of thermometer. */
+    protected abstract fun matches(g: BluetoothGatt): Boolean
 
     // For the status screen.
     @Volatile var state = "joining"
@@ -99,7 +99,7 @@ abstract class GattClient(
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             handler.post {
                 if (closed) return@post
-                if (g.getService(service) == null) {
+                if (!matches(g)) {
                     state = "not a match"
                     onWrongDevice(this@GattClient)
                 } else {

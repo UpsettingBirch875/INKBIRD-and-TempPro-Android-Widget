@@ -15,9 +15,9 @@ import android.widget.RemoteViews
 import java.util.Date
 
 /**
- * The Home screen widget: INKBIRD's 4 probes on the left, the TempSpike's on the
+ * The Home screen widget: INKBIRD's 4 probes on the left, TempPro's on the
  * right in orange. Probe (food) temps only; the grill readings are left out.
- * Tapping a thermometer's section opens its own app (Temp Pro or INKBIRD); the
+ * Tapping a thermometer's section opens its own app (TempPro or INKBIRD); the
  * widget then reads along on the connection that app opens.
  */
 class ProbeWidget : AppWidgetProvider() {
@@ -63,15 +63,15 @@ class ProbeWidget : AppWidgetProvider() {
                 v, devices.getValue(ProbeStore.INKBIRD), R.id.ib_dot, R.id.ib_msg, IB_ROWS, IB_LABELS, IB_TEMPS,
                 WHITE, slots = (1..4).toList(),
             )
-            // TempSpike: only the probes it has reported.
-            val ts = devices.getValue(ProbeStore.TEMPSPIKE)
+            // TempPro: only the probes its thermometers have reported.
+            val ts = devices.getValue(ProbeStore.TEMPPRO)
             column(
                 v, ts, R.id.ts_dot, R.id.ts_msg, TS_ROWS, TS_LABELS, TS_TEMPS,
                 ORANGE, slots = ts.probes.filter { it.present }.map { it.number }.take(4),
             )
 
             click(ctx, v, R.id.area_inkbird, ProbeStore.INKBIRD, 2)
-            click(ctx, v, R.id.area_tempspike, ProbeStore.TEMPSPIKE, 1)
+            click(ctx, v, R.id.area_temppro, ProbeStore.TEMPPRO, 1)
             return v
         }
 

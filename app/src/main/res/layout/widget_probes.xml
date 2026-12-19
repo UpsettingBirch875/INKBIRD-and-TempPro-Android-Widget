@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- INKBIRD on the left, TempSpike (Temp Pro) on the right in orange. Probe temps only. -->
+<!-- INKBIRD on the left, TempPro on the right in orange. Probe temps only. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -188,7 +188,7 @@
             android:background="#1FFFFFFF" />
 
         <LinearLayout
-            android:id="@+id/area_tempspike"
+            android:id="@+id/area_temppro"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -218,7 +218,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:letterSpacing="0.08"
                     android:maxLines="1"
-                    android:text="TEMPSPIKE"
+                    android:text="TEMPPRO"
                     android:textColor="#FFFF8A3D"
                     android:textSize="12sp" />
             </LinearLayout>

@@ -20,7 +20,7 @@ object ProbeStore {
         val updatedAt: Long = 0,
     )
 
-    const val TEMPSPIKE = "tempspike"
+    const val TEMPPRO = "temppro"
     const val INKBIRD = "inkbird"
 
     private const val PREFS = "probe_store"
@@ -29,7 +29,7 @@ object ProbeStore {
     @Volatile var running = false
 
     private val devices = linkedMapOf(
-        TEMPSPIKE to Device("TempSpike TP963", "Temp Pro", "cn.com.adsmart.wifibbq"),
+        TEMPPRO to Device("TempPro", "TempPro", "cn.com.adsmart.wifibbq"),
         INKBIRD to Device("INKBIRD ING14", "INKBIRD", "com.inkbird.inkbirdapp"),
     )
 
@@ -55,25 +55,28 @@ object ProbeStore {
         return "${v.roundToInt()}°${if (f) "F" else "C"}"
     }
 
-    // ---- each thermometer's Bluetooth address, remembered once it has sent readings ----
-    @Volatile private var addresses: Map<String, String>? = null
+    // ---- thermometers' Bluetooth addresses, remembered once they've sent readings ----
+    @Volatile private var addresses: Map<String, String>? = null   // address -> brand key
+    private var appContext: Context? = null
 
     private fun addressMap(ctx: Context): Map<String, String> = addresses ?: run {
         val p = ctx.getSharedPreferences(PREFS, 0)
-        devices.keys.mapNotNull { k -> p.getString("addr_$k", null)?.let { it to k } }.toMap().also { addresses = it }
+        devices.keys.flatMap { k -> (p.getStringSet("addrs_$k", emptySet()) ?: emptySet()).map { it to k } }
+            .toMap().also { addresses = it }
     }
 
-    private var appContext: Context? = null
-
-    /** Which thermometer had this address last time, if either. */
+    /** Which brand had this address before, if either. */
     fun keyForAddress(address: String): String? = appContext?.let { addressMap(it)[address] }
 
     fun rememberAddress(ctx: Context, key: String, address: String) {
         appContext = ctx.applicationContext
         val current = addressMap(ctx)
         if (current[address] == key) return
-        ctx.getSharedPreferences(PREFS, 0).edit().putString("addr_$key", address).apply()
-        addresses = current.filterValues { it != key } + (address to key)
+        val updated = current + (address to key)
+        addresses = updated
+        ctx.getSharedPreferences(PREFS, 0).edit()
+            .putStringSet("addrs_$key", updated.filterValues { it == key }.keys)
+            .apply()
     }
 
     // ---- what the reader sees, shown behind the Probe Temps icon ----

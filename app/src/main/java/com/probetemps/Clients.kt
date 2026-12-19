@@ -20,7 +20,7 @@ class Ing14Client(
 ) : GattClient(context, device, onDisconnected, onWrongDevice) {
 
     override val tag = "ING14"
-    override val service: UUID = Ing14Protocol.SERVICE
+    override fun matches(g: BluetoothGatt) = g.getService(Ing14Protocol.SERVICE) != null
     private val P = Ing14Protocol
     private var temps: List<Pair<Double?, Double?>> = emptyList()
     private var connected: List<Boolean>? = null
@@ -56,13 +56,17 @@ class Ing14Client(
 }
 
 /**
- * ThermoPro TempSpike, on the connection the Temp Pro app opened. The thermometer
- * pushes each probe's readings by itself (Temp Pro asks only once, at connect); this
- * listens to those pushes and never sends a request, so Temp Pro never sees a reply it
- * didn't ask for. If the thermometer also lets the value be read, it reads it every
- * 5 seconds as a backup; a read's answer comes back only to this client.
+ * Any ThermoPro thermometer, on the connection the TempPro app opened. Which data
+ * format it uses is decided by its Bluetooth service, not its name, so new models of
+ * either family work without changes:
+ *  - TempSpike family (TP963, TP962, TP970...): pushes each probe's reading itself.
+ *  - TP920 family (TP938, TP25, TP920, TP930...): pushes all probes every few seconds;
+ *    TempPro acknowledges each update itself.
+ * This only listens, and never sends anything the TempPro app could mistake for a
+ * reply. If the value can also be read, it reads it every 5 seconds as a backup; a
+ * read's answer comes back only to this client.
  */
-class TempSpikeClient(
+class ThermoProClient(
     context: Context,
     device: BluetoothDevice,
     private val onUpdate: (List<ProbeReading>) -> Unit,
@@ -70,39 +74,66 @@ class TempSpikeClient(
     onWrongDevice: (GattClient) -> Unit,
 ) : GattClient(context, device, onDisconnected, onWrongDevice) {
 
-    override val tag = "TempSpike"
-    override val service: UUID = TempSpikeProtocol.SERVICE
-    private val P = TempSpikeProtocol
-    private val probes = MutableList(P.MAX_PROBES) { ProbeReading(it + 1) }
-    private val seen = BooleanArray(P.MAX_PROBES)
+    override var tag = "ThermoPro"
+    private enum class Family { TEMPSPIKE, TP920 }
+    private var family = Family.TEMPSPIKE
+    private val probes = MutableList(MAX) { ProbeReading(it + 1) }
+    private val seen = BooleanArray(MAX)
+
+    override fun matches(g: BluetoothGatt): Boolean = when {
+        g.getService(TempSpikeProtocol.SERVICE) != null -> { family = Family.TEMPSPIKE; tag = "TempSpike family"; true }
+        g.getService(Tp920Protocol.SERVICE) != null -> { family = Family.TP920; tag = "TP920 family"; true }
+        else -> false
+    }
+
+    private fun notifyChar() = when (family) {
+        Family.TEMPSPIKE -> char(TempSpikeProtocol.SERVICE, TempSpikeProtocol.NOTIFY)
+        Family.TP920 -> char(Tp920Protocol.SERVICE, Tp920Protocol.NOTIFY)
+    }
 
     private val poll = object : Runnable {
         override fun run() {
-            char(P.SERVICE, P.NOTIFY)?.let { read(it) }
+            notifyChar()?.let { read(it) }
             handler.postDelayed(this, 5_000)
         }
     }
 
     override fun onReady(g: BluetoothGatt) {
-        char(P.SERVICE, P.NOTIFY)?.let { listen(it) }
+        notifyChar()?.let { listen(it) }
         handler.post(poll)
     }
 
     override fun onValue(uuid: UUID, value: ByteArray) {
-        if (uuid != P.NOTIFY) return
-        when (val m = P.parse(value)) {
-            is TempSpikeProtocol.Message.Reading -> if (m.index in 0 until P.MAX_PROBES) {
-                val present = m.tipC != null || m.ambientC != null
+        when (family) {
+            Family.TEMPSPIKE -> if (uuid == TempSpikeProtocol.NOTIFY) tempSpike(value)
+            Family.TP920 -> if (uuid == Tp920Protocol.NOTIFY) tp920(value)
+        }
+    }
+
+    private fun tp920(value: ByteArray) {
+        val slots = Tp920Protocol.parseTemps(value) ?: return
+        slots.forEachIndexed { i, c ->
+            if (i >= MAX) return@forEachIndexed
+            if (c != null) seen[i] = true
+            probes[i] = ProbeReading(i + 1, c, null, present = c != null)
+        }
+        publish()
+    }
+
+    private fun tempSpike(value: ByteArray) {
+        when (val m = TempSpikeProtocol.parse(value)) {
+            is TempSpikeProtocol.Message.Reading -> if (m.index in 0 until MAX) {
+                val present = m.tipC != null
                 if (present) seen[m.index] = true
                 probes[m.index] = ProbeReading(m.index + 1, m.tipC, m.ambientC, present)
                 publish()
             }
-            is TempSpikeProtocol.Message.ProbeConnection -> if (m.index in 0 until P.MAX_PROBES) {
+            is TempSpikeProtocol.Message.ProbeConnection -> if (m.index in 0 until MAX) {
                 if (m.connected) seen[m.index] = true
                 probes[m.index] = if (m.connected) probes[m.index].copy(present = true) else ProbeReading(m.index + 1)
                 publish()
             }
-            is TempSpikeProtocol.Message.ProbeCharging -> if (m.index in 0 until P.MAX_PROBES && m.charging) {
+            is TempSpikeProtocol.Message.ProbeCharging -> if (m.index in 0 until MAX && m.charging) {
                 probes[m.index] = ProbeReading(m.index + 1)
                 publish()
             }
@@ -112,4 +143,13 @@ class TempSpikeClient(
     }
 
     private fun publish() = onUpdate(probes.filterIndexed { i, _ -> seen[i] })
+
+    companion object {
+        private const val MAX = 6
+
+        /** Names ThermoPro thermometers use. Only a guide: the Bluetooth service decides. */
+        fun isNameMatch(name: String?) = name != null &&
+            (name.startsWith("TP") || TempSpikeProtocol.isNameMatch(name) ||
+                name in setOf("Thermopro", "P900", "SmartBBQ", "I61", "I61W"))
+    }
 }

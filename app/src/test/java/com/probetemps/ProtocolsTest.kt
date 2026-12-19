@@ -52,4 +52,32 @@ class ProtocolsTest {
         assertNull(m.tipC)
         assertNull(m.ambientC)
     }
+
+    @Test
+    fun tp920Digits() {
+        assertEquals(63.5, Tp920Protocol.temp(0x06.toByte(), 0x35.toByte())!!, 0.001)
+        assertEquals(104.2, Tp920Protocol.temp(0x10.toByte(), 0x42.toByte())!!, 0.001)
+        assertEquals(-5.5, Tp920Protocol.temp(0x80.toByte(), 0x55.toByte())!!, 0.001)
+        assertNull(Tp920Protocol.temp(0xFF.toByte(), 0xFF.toByte()))   // no probe
+        assertNull(Tp920Protocol.temp(0xDD.toByte(), 0xDD.toByte()))   // probe error
+        assertNull(Tp920Protocol.temp(0xEE.toByte(), 0xEE.toByte()))   // out of range
+        assertNull(Tp920Protocol.temp(0x0A.toByte(), 0x00.toByte()))   // not valid digits
+    }
+
+    @Test
+    fun tp920Update() {
+        // 0x30, length 11: battery, unit (°C), alarms, 4 slots, checksum
+        val d = bytes("300b" + "640c00" + "0635" + "ffff" + "1042" + "ffff" + "aa")
+        val t = Tp920Protocol.parseTemps(d)!!
+        assertEquals(4, t.size)
+        assertEquals(63.5, t[0]!!, 0.001)
+        assertNull(t[1])
+        assertEquals(104.2, t[2]!!, 0.001)
+        assertNull(t[3])
+        // the older 0x25 form starts one byte earlier
+        val old = Tp920Protocol.parseTemps(bytes("2506" + "0000" + "0635" + "ffff" + "aa"))!!
+        assertEquals(63.5, old[0]!!, 0.001)
+        // anything else isn't a temperature update
+        assertNull(Tp920Protocol.parseTemps(bytes("0103010a00")))
+    }
 }

@@ -3,7 +3,7 @@ package com.probetemps
 import java.util.UUID
 
 /**
- * How the two thermometers report temperatures, worked out from how the official
+ * How the thermometers report temperatures, worked out from how the official
  * apps read them. The widget only listens and reads; it never writes to a
  * thermometer, so it can't disturb the official app sharing the connection.
  * Pure Kotlin (no Android types) so it can be unit-tested. Temperatures in °C.
@@ -85,7 +85,7 @@ object TempSpikeProtocol {
     }
 
     sealed class Message {
-        /** The thermometer's own regular update for one probe (also seen by Temp Pro). */
+        /** The thermometer's own regular update for one probe (also seen by TempPro). */
         data class Reading(val index: Int, val tipC: Double?, val ambientC: Double?) : Message()
         data class ProbeConnection(val index: Int, val connected: Boolean) : Message()
         data class ProbeCharging(val index: Int, val charging: Boolean) : Message()
@@ -102,6 +102,58 @@ object TempSpikeProtocol {
             0x18 -> Message.DeviceOff
             else -> Message.Other
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ThermoPro TP920 family (TP938, TP25, TP920, TP930 and similar)
+// ---------------------------------------------------------------------------
+object Tp920Protocol {
+    val SERVICE: UUID = UUID.fromString("1086fff0-3343-4817-8bb2-b32206336ce8")
+    val NOTIFY: UUID = UUID.fromString("1086fff2-3343-4817-8bb2-b32206336ce8")
+    const val MAX_PROBES = 6
+
+    /**
+     * One probe value: 2 bytes of packed decimal digits in °C, high byte first.
+     * Sign bit, hundreds, tens | units, tenths. FFFF = no probe, DDDD = probe error,
+     * EEEE = out of range; all of those (and anything that isn't valid digits) give null.
+     */
+    fun temp(hiByte: Byte, loByte: Byte): Double? {
+        val h = hiByte.toInt() and 0xFF
+        val l = loByte.toInt() and 0xFF
+        if ((h == 0xFF && l == 0xFF) || (h == 0xDD && l == 0xDD) || (h == 0xEE && l == 0xEE)) return null
+        val hundreds = (h and 0x70) shr 4
+        val tens = h and 0x0F
+        val units = (l and 0xF0) shr 4
+        val tenths = l and 0x0F
+        if (tens > 9 || units > 9 || tenths > 9) return null
+        val v = hundreds * 100 + tens * 10 + units + tenths / 10.0
+        val c = if (h and 0x80 != 0) -v else v
+        return if (c < -40.0 || c > 400.0) null else c
+    }
+
+    /**
+     * The thermometer's regular temperature update: [0x30][length][battery][unit][alarms]
+     * then 2 bytes per probe slot, then a checksum. An older form, 0x25, has the probe
+     * slots one byte earlier. Returns one entry per slot (null = no reading), or null if
+     * this isn't a temperature update.
+     */
+    fun parseTemps(d: ByteArray): List<Double?>? {
+        if (d.size < 2) return null
+        val start = when (d[0].toInt() and 0xFF) {
+            0x30 -> 5
+            0x25 -> 4
+            else -> return null
+        }
+        val declared = (d[1].toInt() and 0xFF) + 2       // type + length + payload, before the checksum
+        val end = if (declared in (start + 2)..d.size) declared else d.size - 1
+        val out = mutableListOf<Double?>()
+        var o = start
+        while (o + 1 < end && out.size < MAX_PROBES) {
+            out += temp(d[o], d[o + 1])
+            o += 2
+        }
+        return out
     }
 }
 
